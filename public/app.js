@@ -174,6 +174,7 @@ function filteredApplications() {
         app.salary,
         app.officeFrequency,
         app.jobDescription,
+        flattenJobDetails(app.jobDetails),
         app.resumeUsed,
         app.notes
       ]
@@ -241,8 +242,8 @@ function renderExpandedDetails(app, mode) {
 
   return `
     <div class="expanded-details">
-      ${app.jobDescription ? renderLongText("Full job context", app.jobDescription) : ""}
-      ${app.notes ? renderLongText("Notes", app.notes) : ""}
+      ${renderJobDescription(app)}
+      ${renderNotes(app)}
       <details class="secondary-details">
         <summary>Application details</summary>
         <dl class="detail-grid">
@@ -264,6 +265,71 @@ function renderExpandedDetails(app, mode) {
       </details>
     </div>
   `;
+}
+
+function renderJobDescription(app) {
+  const details = app.jobDetails || {};
+  const sections = [
+    renderStructuredSection("Role context", details.summary, "paragraph"),
+    renderStructuredSection("Responsibilities", details.responsibilities),
+    renderStructuredSection("Required qualifications", details.requiredQualifications),
+    renderStructuredSection("Preferred qualifications", details.preferredQualifications),
+    renderStructuredSection("Education / experience", details.educationExperience),
+    renderStructuredSection("Benefits / perks", details.benefits),
+    renderStructuredSection("Compensation", details.compensation),
+    renderStructuredSection("Work mode", details.workMode)
+  ].filter(Boolean);
+
+  if (!sections.length) return app.jobDescription ? renderLongText("Full job context", app.jobDescription) : "";
+  return `
+    <section class="detail-block structured-block">
+      <h4>Job description</h4>
+      ${sections.join("")}
+    </section>
+  `;
+}
+
+function renderNotes(app) {
+  const details = app.jobDetails || {};
+  const sections = [
+    renderStructuredSection("Source notes", details.sourceNotes),
+    renderStructuredSection("Hiring notes", details.hiringNotes)
+  ].filter(Boolean);
+
+  if (!sections.length) return app.notes ? renderLongText("Notes", app.notes) : "";
+  return `
+    <section class="detail-block structured-block">
+      <h4>Notes</h4>
+      ${sections.join("")}
+    </section>
+  `;
+}
+
+function renderStructuredSection(title, value, style = "list") {
+  const items = normalizeDetailItems(value);
+  if (!items.length) return "";
+  if (style === "paragraph") {
+    return `
+      <section class="structured-section">
+        <h5>${escapeHtml(title)}</h5>
+        ${items.map((item) => `<p>${escapeHtml(item)}</p>`).join("")}
+      </section>
+    `;
+  }
+  return `
+    <section class="structured-section">
+      <h5>${escapeHtml(title)}</h5>
+      <ul>
+        ${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+      </ul>
+    </section>
+  `;
+}
+
+function normalizeDetailItems(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item || "").trim()).filter(Boolean);
+  const text = String(value || "").trim();
+  return text ? [text] : [];
 }
 
 function renderLongText(title, value) {
@@ -315,6 +381,13 @@ function escapeAttribute(value) {
 function capitalize(value) {
   const text = String(value || "");
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+}
+
+function flattenJobDetails(value) {
+  if (!value || typeof value !== "object") return "";
+  return Object.values(value)
+    .flatMap((item) => (Array.isArray(item) ? item : [item]))
+    .join(" ");
 }
 
 function formatDateTime(value) {

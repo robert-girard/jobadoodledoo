@@ -157,9 +157,20 @@ function normalizeApplication(input, existing = {}) {
     coverLetterNotes: String(input.coverLetterNotes || existing.coverLetterNotes || ""),
     status,
     notes: String(input.notes || existing.notes || ""),
+    jobDetails: normalizeJobDetails(input.jobDetails ?? existing.jobDetails ?? {}),
     createdAt: existing.createdAt || now,
     updatedAt: now
   };
+}
+
+function normalizeJobDetails(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      Array.isArray(item) ? item.map((entry) => String(entry)).filter(Boolean) : String(item || "")
+    ])
+  );
 }
 
 function validateApplication(app) {

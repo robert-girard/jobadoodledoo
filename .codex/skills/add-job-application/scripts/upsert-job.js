@@ -62,14 +62,29 @@ function normalizeApplication(input, existing = {}) {
     coverLetterNotes: String(input.coverLetterNotes ?? existing.coverLetterNotes ?? ""),
     status: normalizeStatus(input.status || existing.status),
     notes: String(input.notes ?? existing.notes ?? ""),
+    jobDetails: normalizeJobDetails(input.jobDetails ?? existing.jobDetails ?? {}),
     createdAt: existing.createdAt || input.createdAt || now,
     updatedAt: now
   };
 }
 
+function normalizeJobDetails(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      Array.isArray(item) ? item.map((entry) => String(entry)).filter(Boolean) : String(item || "")
+    ])
+  );
+}
+
 function validate(app) {
   const missing = ["dateApplied", "source", "jobLink", "company", "role"].filter((field) => !app[field]);
   if (missing.length) throw new Error(`Missing required field(s): ${missing.join(", ")}`);
+  const summary = app.jobDetails && Array.isArray(app.jobDetails.summary) ? app.jobDetails.summary : [];
+  if (summary.length < 2) {
+    console.warn("Warning: jobDetails.summary should include at least 2 role-context paragraphs, ideally 3.");
+  }
 }
 
 const payload = readJson(inputPath);

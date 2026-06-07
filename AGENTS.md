@@ -97,6 +97,18 @@ Each application record uses this shape:
   "coverLetterNotes": "",
   "status": "applied",
   "notes": "",
+  "jobDetails": {
+    "summary": [],
+    "responsibilities": [],
+    "requiredQualifications": [],
+    "preferredQualifications": [],
+    "educationExperience": [],
+    "benefits": [],
+    "compensation": [],
+    "workMode": [],
+    "hiringNotes": [],
+    "sourceNotes": []
+  },
   "createdAt": "ISO timestamp",
   "updatedAt": "ISO timestamp"
 }
@@ -151,6 +163,9 @@ with `node -e "JSON.parse(require('fs').readFileSync('data/applications.json'))"
 - After server/API changes, run syntax checks and a health/API smoke test.
 - If changing the data model, update `normalizeApplication`, UI form handling,
   rendering, README examples, and this file together.
+- For job posting content, prefer structured `jobDetails` arrays so the UI can
+  render readable sections and bullet lists. Keep `jobDescription` and `notes`
+  as backward-compatible fallback summaries.
 
 ## Current Product Scope
 
