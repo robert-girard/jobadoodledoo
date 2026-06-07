@@ -1,6 +1,7 @@
 const state = {
   applications: [],
-  editingId: null
+  editingId: null,
+  expandedIds: new Set()
 };
 
 const fields = [
@@ -129,6 +130,27 @@ function render() {
   list.querySelectorAll("[data-delete]").forEach((button) => {
     button.addEventListener("click", () => deleteApplication(button.dataset.delete));
   });
+  list.querySelectorAll("[data-card]").forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("a, button, details")) return;
+      toggleCard(card.dataset.card);
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.target.closest("a, button, details")) return;
+      event.preventDefault();
+      toggleCard(card.dataset.card);
+    });
+  });
+}
+
+function toggleCard(id) {
+  if (state.expandedIds.has(id)) {
+    state.expandedIds.delete(id);
+  } else {
+    state.expandedIds.add(id);
+  }
+  render();
 }
 
 function renderStats() {
@@ -170,9 +192,10 @@ function filteredApplications() {
 function renderCard(app) {
   const mode = app.workMode === "onsite" ? "On-site" : capitalize(app.workMode);
   const office = app.officeFrequency ? `, ${escapeHtml(app.officeFrequency)}` : "";
+  const expanded = state.expandedIds.has(app.id);
   return `
-    <article class="application-card">
-      <div>
+    <article class="application-card ${expanded ? "expanded" : ""}" data-card="${app.id}" tabindex="0" aria-expanded="${expanded}">
+      <div class="card-main">
         <h3>${escapeHtml(app.company)} - ${escapeHtml(app.role)}</h3>
         <div class="meta">
           <span>${escapeHtml(app.dateApplied)}</span>
@@ -188,12 +211,67 @@ function renderCard(app) {
           ${app.coverLetterSubmitted ? `<span class="badge">Cover letter</span>` : ""}
         </div>
         ${app.jobDescription ? `<p class="description">${escapeHtml(app.jobDescription)}</p>` : ""}
+        ${expanded ? renderExpandedDetails(app, mode) : ""}
       </div>
       <div class="card-actions">
+        <span class="expand-hint">${expanded ? "Collapse" : "Expand"}</span>
         <button class="secondary" type="button" data-edit="${app.id}">Edit</button>
         <button class="secondary" type="button" data-delete="${app.id}">Delete</button>
       </div>
     </article>
+  `;
+}
+
+function renderExpandedDetails(app, mode) {
+  const detailRows = [
+    ["Date applied", app.dateApplied],
+    ["Source", app.source],
+    ["Company", app.company],
+    ["Role", app.role],
+    ["Salary", app.salary],
+    ["Work mode", mode],
+    ["Office frequency", app.officeFrequency],
+    ["Resume used", app.resumeUsed],
+    ["Cover letter submitted", app.coverLetterSubmitted ? "Yes" : "No"],
+    ["Cover letter notes", app.coverLetterNotes],
+    ["Status", capitalize(app.status)],
+    ["Created", formatDateTime(app.createdAt)],
+    ["Updated", formatDateTime(app.updatedAt)]
+  ].filter(([, value]) => value);
+
+  return `
+    <div class="expanded-details">
+      ${app.jobDescription ? renderLongText("Full job context", app.jobDescription) : ""}
+      ${app.notes ? renderLongText("Notes", app.notes) : ""}
+      <details class="secondary-details">
+        <summary>Application details</summary>
+        <dl class="detail-grid">
+          ${detailRows
+            .map(
+              ([label, value]) => `
+                <div>
+                  <dt>${escapeHtml(label)}</dt>
+                  <dd>${escapeHtml(value)}</dd>
+                </div>
+              `
+            )
+            .join("")}
+        </dl>
+        <div class="detail-links">
+          ${app.jobLink ? `<a href="${escapeAttribute(app.jobLink)}" target="_blank" rel="noreferrer">Open listing</a>` : ""}
+          ${app.companySite ? `<a href="${escapeAttribute(app.companySite)}" target="_blank" rel="noreferrer">Open company site</a>` : ""}
+        </div>
+      </details>
+    </div>
+  `;
+}
+
+function renderLongText(title, value) {
+  return `
+    <section class="detail-block">
+      <h4>${escapeHtml(title)}</h4>
+      <p>${escapeHtml(value)}</p>
+    </section>
   `;
 }
 
@@ -237,6 +315,13 @@ function escapeAttribute(value) {
 function capitalize(value) {
   const text = String(value || "");
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+}
+
+function formatDateTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
 }
 
 $("loginForm").addEventListener("submit", async (event) => {
