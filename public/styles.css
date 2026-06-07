@@ -175,7 +175,7 @@ h2 {
 }
 
 .entry-form {
-  padding: 20px;
+  padding: 0;
 }
 
 .form-header,
@@ -187,8 +187,43 @@ h2 {
 }
 
 .form-header {
+  width: 100%;
   justify-content: space-between;
-  margin-bottom: 18px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  min-height: 0;
+  padding: 18px 20px;
+  text-align: left;
+}
+
+.form-header:hover {
+  background: var(--soft);
+}
+
+.form-header:focus-visible {
+  outline: 3px solid rgba(13, 107, 103, 0.18);
+}
+
+.quick-add-hint {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent-dark);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 6px 10px;
+}
+
+.entry-form:not(.collapsed) .quick-add-hint {
+  background: var(--soft);
+}
+
+.quick-add-body {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 18px 20px 20px;
 }
 
 .form-actions {
@@ -260,9 +295,12 @@ textarea:focus {
 .status-message,
 .error {
   min-height: 20px;
-  margin-top: 12px;
   color: var(--muted);
   font-size: 14px;
+}
+
+.error {
+  margin-top: 12px;
 }
 
 .error {
@@ -395,7 +433,8 @@ a {
   }
 
   .form-header {
-    display: grid;
+    display: flex;
+    align-items: center;
   }
 
   .grid,

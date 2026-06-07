@@ -51,6 +51,17 @@ function setDefaultDate() {
   $("dateApplied").value = new Date().toISOString().slice(0, 10);
 }
 
+function setQuickAddOpen(open) {
+  $("applicationForm").classList.toggle("collapsed", !open);
+  $("quickAddBody").hidden = !open;
+  $("quickAddToggle").setAttribute("aria-expanded", String(open));
+  $("quickAddHint").textContent = open ? "Close" : "Open";
+}
+
+function toggleQuickAdd() {
+  setQuickAddOpen($("quickAddBody").hidden);
+}
+
 async function loadApplications() {
   const data = await api("/api/applications");
   state.applications = data.applications;
@@ -80,6 +91,7 @@ function applicationFromForm() {
 function fillForm(app) {
   state.editingId = app.id;
   $("formTitle").textContent = "Edit application";
+  setQuickAddOpen(true);
   for (const field of fields) {
     if (field === "applicationId") {
       $(field).value = app.id;
@@ -265,6 +277,7 @@ $("applicationForm").addEventListener("submit", async (event) => {
 
 $("resetButton").addEventListener("click", resetForm);
 $("previewButton").addEventListener("click", fetchPreview);
+$("quickAddToggle").addEventListener("click", toggleQuickAdd);
 ["searchInput", "modeFilter", "statusFilter", "sortSelect"].forEach((id) => $(id).addEventListener("input", render));
 
 boot().catch((error) => {
