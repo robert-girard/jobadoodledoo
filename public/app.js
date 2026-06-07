@@ -194,6 +194,7 @@ function renderCard(app) {
   const mode = app.workMode === "onsite" ? "On-site" : capitalize(app.workMode);
   const office = app.officeFrequency ? `, ${escapeHtml(app.officeFrequency)}` : "";
   const expanded = state.expandedIds.has(app.id);
+  const preview = cardPreviewText(app);
   return `
     <article class="application-card ${expanded ? "expanded" : ""}" data-card="${app.id}" tabindex="0" aria-expanded="${expanded}">
       <div class="card-main">
@@ -211,7 +212,7 @@ function renderCard(app) {
           ${app.resumeUsed ? `<span class="badge">${escapeHtml(app.resumeUsed)}</span>` : ""}
           ${app.coverLetterSubmitted ? `<span class="badge">Cover letter</span>` : ""}
         </div>
-        ${app.jobDescription ? `<p class="description">${escapeHtml(app.jobDescription)}</p>` : ""}
+        ${preview ? `<p class="description">${escapeHtml(preview)}</p>` : ""}
         ${expanded ? renderExpandedDetails(app, mode) : ""}
       </div>
       <div class="card-actions">
@@ -221,6 +222,13 @@ function renderCard(app) {
       </div>
     </article>
   `;
+}
+
+function cardPreviewText(app) {
+  const summary = app.jobDetails?.summary;
+  if (Array.isArray(summary) && summary.length) return summary.join(" ");
+  if (typeof summary === "string" && summary.trim()) return summary.trim();
+  return app.jobDescription || "";
 }
 
 function renderExpandedDetails(app, mode) {
