@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jobadoodledoo</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main id="loginView" class="login-shell" hidden>
+      <section class="login-panel">
+        <div>
+          <p class="eyebrow">Private job tracker</p>
+          <h1>Jobadoodledoo</h1>
+        </div>
+        <form id="loginForm" class="login-form">
+          <input class="sr-only" type="text" autocomplete="username" value="jobadoodledoo" tabindex="-1" aria-hidden="true" />
+          <label>
+            Password
+            <input id="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button type="submit">Sign in</button>
+          <p id="loginError" class="error" role="alert"></p>
+        </form>
+      </section>
+    </main>
+
+    <main id="appView" class="app-shell" hidden>
+      <aside class="sidebar">
+        <div>
+          <p class="eyebrow">Jobadoodledoo</p>
+          <h1>Applications</h1>
+        </div>
+        <nav class="stats" aria-label="Application summary">
+          <div><span id="totalCount">0</span><small>Total</small></div>
+          <div><span id="activeCount">0</span><small>Active</small></div>
+          <div><span id="interviewCount">0</span><small>Interviews</small></div>
+        </nav>
+        <button id="logoutButton" class="secondary">Sign out</button>
+      </aside>
+
+      <section class="workspace">
+        <form id="applicationForm" class="entry-form">
+          <div class="form-header">
+            <div>
+              <p class="eyebrow">Quick add</p>
+              <h2 id="formTitle">New application</h2>
+            </div>
+            <div class="form-actions">
+              <button type="button" id="previewButton" class="secondary">Fetch title</button>
+              <button type="button" id="resetButton" class="secondary">Clear</button>
+              <button type="submit">Save</button>
+            </div>
+          </div>
+
+          <input type="hidden" id="applicationId" />
+          <div class="grid">
+            <label>Date applied<input id="dateApplied" type="date" required /></label>
+            <label>Source<input id="source" list="sources" placeholder="LinkedIn" required /></label>
+            <label>Company<input id="company" placeholder="Acme" required /></label>
+            <label>Role<input id="role" placeholder="Senior Developer" required /></label>
+            <label class="wide">Job link<input id="jobLink" type="url" placeholder="https://..." required /></label>
+            <label>Company site<input id="companySite" type="url" placeholder="https://..." /></label>
+            <label>Salary<input id="salary" placeholder="$120k - $150k" /></label>
+            <label>Work mode
+              <select id="workMode">
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="onsite">On-site</option>
+              </select>
+            </label>
+            <label>Office frequency<input id="officeFrequency" placeholder="2 days / week" /></label>
+            <label>Status
+              <select id="status">
+                <option value="applied">Applied</option>
+                <option value="interviewing">Interviewing</option>
+                <option value="offer">Offer</option>
+                <option value="rejected">Rejected</option>
+                <option value="withdrawn">Withdrawn</option>
+              </select>
+            </label>
+            <label>Resume used<input id="resumeUsed" placeholder="backend-2026.pdf" /></label>
+            <label class="checkbox"><input id="coverLetterSubmitted" type="checkbox" /> Cover letter submitted</label>
+            <label class="wide">Cover letter notes<input id="coverLetterNotes" placeholder="Version, file name, or short note" /></label>
+            <label class="wide">Job description<textarea id="jobDescription" rows="5"></textarea></label>
+            <label class="wide">Notes<textarea id="notes" rows="3"></textarea></label>
+          </div>
+          <datalist id="sources">
+            <option value="Google Jobs"></option>
+            <option value="Indeed"></option>
+            <option value="Monster"></option>
+            <option value="Workopolis"></option>
+            <option value="LinkedIn"></option>
+          </datalist>
+          <p id="formMessage" class="status-message" role="status"></p>
+        </form>
+
+        <section class="list-section">
+          <div class="toolbar">
+            <input id="searchInput" type="search" placeholder="Search applications..." />
+            <select id="modeFilter">
+              <option value="">Any mode</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">On-site</option>
+            </select>
+            <select id="statusFilter">
+              <option value="">Any status</option>
+              <option value="applied">Applied</option>
+              <option value="interviewing">Interviewing</option>
+              <option value="offer">Offer</option>
+              <option value="rejected">Rejected</option>
+              <option value="withdrawn">Withdrawn</option>
+            </select>
+            <select id="sortSelect">
+              <option value="dateApplied:desc">Newest</option>
+              <option value="dateApplied:asc">Oldest</option>
+              <option value="company:asc">Company A-Z</option>
+              <option value="role:asc">Role A-Z</option>
+              <option value="source:asc">Source A-Z</option>
+            </select>
+          </div>
+          <div id="applicationList" class="application-list"></div>
+          <p id="emptyState" class="empty-state">No applications match the current view.</p>
+        </section>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

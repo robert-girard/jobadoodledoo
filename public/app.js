@@ -1,0 +1,273 @@
+const state = {
+  applications: [],
+  editingId: null
+};
+
+const fields = [
+  "applicationId",
+  "dateApplied",
+  "source",
+  "jobLink",
+  "company",
+  "companySite",
+  "role",
+  "salary",
+  "workMode",
+  "officeFrequency",
+  "jobDescription",
+  "resumeUsed",
+  "coverLetterSubmitted",
+  "coverLetterNotes",
+  "status",
+  "notes"
+];
+
+const $ = (id) => document.getElementById(id);
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+async function boot() {
+  const session = await api("/api/session");
+  $("loginView").hidden = session.authenticated;
+  $("appView").hidden = !session.authenticated;
+  if (!session.authConfigured) {
+    $("loginError").textContent = "Set APP_PASSWORD on the server before signing in.";
+  }
+  if (session.authenticated) {
+    setDefaultDate();
+    await loadApplications();
+  }
+}
+
+function setDefaultDate() {
+  $("dateApplied").value = new Date().toISOString().slice(0, 10);
+}
+
+async function loadApplications() {
+  const data = await api("/api/applications");
+  state.applications = data.applications;
+  render();
+}
+
+function applicationFromForm() {
+  return {
+    dateApplied: $("dateApplied").value,
+    source: $("source").value.trim(),
+    jobLink: $("jobLink").value.trim(),
+    company: $("company").value.trim(),
+    companySite: $("companySite").value.trim(),
+    role: $("role").value.trim(),
+    salary: $("salary").value.trim(),
+    workMode: $("workMode").value,
+    officeFrequency: $("officeFrequency").value.trim(),
+    jobDescription: $("jobDescription").value.trim(),
+    resumeUsed: $("resumeUsed").value.trim(),
+    coverLetterSubmitted: $("coverLetterSubmitted").checked,
+    coverLetterNotes: $("coverLetterNotes").value.trim(),
+    status: $("status").value,
+    notes: $("notes").value.trim()
+  };
+}
+
+function fillForm(app) {
+  state.editingId = app.id;
+  $("formTitle").textContent = "Edit application";
+  for (const field of fields) {
+    if (field === "applicationId") {
+      $(field).value = app.id;
+    } else if (field === "coverLetterSubmitted") {
+      $(field).checked = Boolean(app[field]);
+    } else {
+      $(field).value = app[field] || "";
+    }
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetForm() {
+  state.editingId = null;
+  $("applicationForm").reset();
+  $("applicationId").value = "";
+  $("formTitle").textContent = "New application";
+  $("formMessage").textContent = "";
+  setDefaultDate();
+}
+
+function render() {
+  renderStats();
+  const list = $("applicationList");
+  const apps = filteredApplications();
+  list.innerHTML = apps.map(renderCard).join("");
+  $("emptyState").classList.toggle("visible", apps.length === 0);
+
+  list.querySelectorAll("[data-edit]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const app = state.applications.find((item) => item.id === button.dataset.edit);
+      if (app) fillForm(app);
+    });
+  });
+  list.querySelectorAll("[data-delete]").forEach((button) => {
+    button.addEventListener("click", () => deleteApplication(button.dataset.delete));
+  });
+}
+
+function renderStats() {
+  $("totalCount").textContent = state.applications.length;
+  $("activeCount").textContent = state.applications.filter((app) => !["rejected", "withdrawn"].includes(app.status)).length;
+  $("interviewCount").textContent = state.applications.filter((app) => app.status === "interviewing").length;
+}
+
+function filteredApplications() {
+  const query = $("searchInput").value.trim().toLowerCase();
+  const mode = $("modeFilter").value;
+  const status = $("statusFilter").value;
+  const [sortField, sortDirection] = $("sortSelect").value.split(":");
+
+  return state.applications
+    .filter((app) => {
+      const haystack = [
+        app.company,
+        app.role,
+        app.source,
+        app.salary,
+        app.officeFrequency,
+        app.jobDescription,
+        app.resumeUsed,
+        app.notes
+      ]
+        .join(" ")
+        .toLowerCase();
+      return (!query || haystack.includes(query)) && (!mode || app.workMode === mode) && (!status || app.status === status);
+    })
+    .sort((a, b) => {
+      const left = String(a[sortField] || "");
+      const right = String(b[sortField] || "");
+      const result = left.localeCompare(right);
+      return sortDirection === "desc" ? -result : result;
+    });
+}
+
+function renderCard(app) {
+  const mode = app.workMode === "onsite" ? "On-site" : capitalize(app.workMode);
+  const office = app.officeFrequency ? `, ${escapeHtml(app.officeFrequency)}` : "";
+  return `
+    <article class="application-card">
+      <div>
+        <h3>${escapeHtml(app.company)} - ${escapeHtml(app.role)}</h3>
+        <div class="meta">
+          <span>${escapeHtml(app.dateApplied)}</span>
+          <span>${escapeHtml(app.source)}</span>
+          <span>${escapeHtml(mode)}${office}</span>
+          ${app.salary ? `<span>${escapeHtml(app.salary)}</span>` : ""}
+          ${app.jobLink ? `<a href="${escapeAttribute(app.jobLink)}" target="_blank" rel="noreferrer">Listing</a>` : ""}
+          ${app.companySite ? `<a href="${escapeAttribute(app.companySite)}" target="_blank" rel="noreferrer">Company</a>` : ""}
+        </div>
+        <div class="badges">
+          <span class="badge">${escapeHtml(capitalize(app.status))}</span>
+          ${app.resumeUsed ? `<span class="badge">${escapeHtml(app.resumeUsed)}</span>` : ""}
+          ${app.coverLetterSubmitted ? `<span class="badge">Cover letter</span>` : ""}
+        </div>
+        ${app.jobDescription ? `<p class="description">${escapeHtml(app.jobDescription)}</p>` : ""}
+      </div>
+      <div class="card-actions">
+        <button class="secondary" type="button" data-edit="${app.id}">Edit</button>
+        <button class="secondary" type="button" data-delete="${app.id}">Delete</button>
+      </div>
+    </article>
+  `;
+}
+
+async function deleteApplication(id) {
+  if (!confirm("Delete this application?")) return;
+  await api(`/api/applications/${id}`, { method: "DELETE" });
+  if (state.editingId === id) resetForm();
+  await loadApplications();
+}
+
+async function fetchPreview() {
+  const jobLink = $("jobLink").value.trim();
+  if (!jobLink) {
+    $("formMessage").textContent = "Paste a job link first.";
+    return;
+  }
+  $("formMessage").textContent = "Fetching listing title...";
+  try {
+    const preview = await api("/api/preview", { method: "POST", body: JSON.stringify({ jobLink }) });
+    if (preview.title && !$("role").value) $("role").value = preview.title;
+    if (preview.description && !$("jobDescription").value) $("jobDescription").value = preview.description;
+    $("formMessage").textContent = "Preview added. Review before saving.";
+  } catch (error) {
+    $("formMessage").textContent = error.message;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeAttribute(value) {
+  return escapeHtml(value).replace(/`/g, "&#96;");
+}
+
+function capitalize(value) {
+  const text = String(value || "");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+}
+
+$("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("loginError").textContent = "";
+  try {
+    await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
+    await boot();
+  } catch (error) {
+    $("loginError").textContent = error.message;
+  }
+});
+
+$("logoutButton").addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST" });
+  state.applications = [];
+  $("loginView").hidden = false;
+  $("appView").hidden = true;
+});
+
+$("applicationForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("formMessage").textContent = "Saving...";
+  const payload = applicationFromForm();
+  try {
+    if (state.editingId) {
+      await api(`/api/applications/${state.editingId}`, { method: "PUT", body: JSON.stringify(payload) });
+    } else {
+      await api("/api/applications", { method: "POST", body: JSON.stringify(payload) });
+    }
+    resetForm();
+    await loadApplications();
+    $("formMessage").textContent = "Saved.";
+  } catch (error) {
+    $("formMessage").textContent = error.message;
+  }
+});
+
+$("resetButton").addEventListener("click", resetForm);
+$("previewButton").addEventListener("click", fetchPreview);
+["searchInput", "modeFilter", "statusFilter", "sortSelect"].forEach((id) => $(id).addEventListener("input", render));
+
+boot().catch((error) => {
+  $("loginView").hidden = false;
+  $("loginError").textContent = error.message;
+});

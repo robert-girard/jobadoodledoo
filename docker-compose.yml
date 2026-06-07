@@ -1,0 +1,15 @@
+services:
+  jobadoodledoo:
+    build: .
+    container_name: jobadoodledoo
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
+    volumes:
+      - ./data:/data
+    ports:
+      - "3000:3000"

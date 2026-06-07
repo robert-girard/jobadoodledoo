@@ -1,0 +1,13 @@
+{
+  "name": "jobadoodledoo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private job application tracker for a homelab.",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "NODE_ENV=development node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

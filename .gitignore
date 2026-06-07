@@ -1,0 +1,6 @@
+data/
+output/
+.playwright-cli/
+.env
+node_modules/
+npm-debug.log*
