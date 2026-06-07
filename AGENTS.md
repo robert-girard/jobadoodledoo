@@ -22,6 +22,8 @@ The current app is intentionally small:
 - `public/styles.css`: responsive UI styling.
 - `data/applications.json`: local private application data. This is ignored by
   git and should not be committed.
+- `.codex/skills/add-job-application/`: repo-local skill for adding or updating
+  application records from job posting URLs.
 - `docker-compose.yml`: homelab deployment entry point.
 - `README.md`: user-facing run/deploy/API instructions.
 - `doc/initial.md`: original product requirements.

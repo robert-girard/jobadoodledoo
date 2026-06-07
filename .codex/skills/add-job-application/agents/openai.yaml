@@ -1,0 +1,3 @@
+display_name: Add Job Application
+short_description: Add or update Jobadoodledoo application records from job posting URLs.
+default_prompt: Add this job posting to Jobadoodledoo, capturing responsibilities, requirements, qualifications, benefits, compensation, work mode, and source notes.
