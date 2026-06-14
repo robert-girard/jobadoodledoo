@@ -171,6 +171,7 @@ function filteredApplications() {
         app.company,
         app.role,
         app.source,
+        ...(Array.isArray(app.sourceUrls) ? app.sourceUrls : []),
         app.salary,
         app.officeFrequency,
         app.jobDescription,
@@ -244,6 +245,7 @@ function renderExpandedDetails(app, mode) {
     ["Cover letter submitted", app.coverLetterSubmitted ? "Yes" : "No"],
     ["Cover letter notes", app.coverLetterNotes],
     ["Status", capitalize(app.status)],
+    ["Source URLs", Array.isArray(app.sourceUrls) ? app.sourceUrls.join("\n") : ""],
     ["Created", formatDateTime(app.createdAt)],
     ["Updated", formatDateTime(app.updatedAt)]
   ].filter(([, value]) => value);
@@ -268,11 +270,20 @@ function renderExpandedDetails(app, mode) {
         </dl>
         <div class="detail-links">
           ${app.jobLink ? `<a href="${escapeAttribute(app.jobLink)}" target="_blank" rel="noreferrer">Open listing</a>` : ""}
+          ${renderSourceUrlLinks(app)}
           ${app.companySite ? `<a href="${escapeAttribute(app.companySite)}" target="_blank" rel="noreferrer">Open company site</a>` : ""}
         </div>
       </details>
     </div>
   `;
+}
+
+function renderSourceUrlLinks(app) {
+  if (!Array.isArray(app.sourceUrls)) return "";
+  return app.sourceUrls
+    .filter((url) => url && url !== app.jobLink)
+    .map((url, index) => `<a href="${escapeAttribute(url)}" target="_blank" rel="noreferrer">Source ${index + 2}</a>`)
+    .join("");
 }
 
 function renderJobDescription(app) {

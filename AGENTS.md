@@ -85,6 +85,10 @@ Each application record uses this shape:
   "dateApplied": "YYYY-MM-DD",
   "source": "LinkedIn",
   "jobLink": "https://example.com/job",
+  "sourceUrls": [
+    "https://example.com/job",
+    "https://ats.example.com/jobs/123"
+  ],
   "company": "Example Co",
   "companySite": "https://example.com",
   "role": "Platform Engineer",
@@ -122,6 +126,11 @@ Required fields enforced by the API:
 - `company`
 - `role`
 
+Optional `sourceUrls` stores all known URLs for the same listing. The agent API
+uses `jobLink`, `sourceUrls`, and URLs found in notes/details to upsert records,
+so mirrored listings from Monster, LinkedIn, Lever, Greenhouse, etc. can update
+the same application instead of creating duplicates.
+
 Allowed `workMode` values:
 
 - `remote`
@@ -144,12 +153,14 @@ When `AGENT_TOKEN` is set:
 curl -X POST http://localhost:3000/api/agent/applications \
   -H "Authorization: Bearer $AGENT_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"dateApplied":"2026-06-07","source":"LinkedIn","jobLink":"https://example.com/job","company":"Example Co","role":"Platform Engineer"}'
+  -d '{"dateApplied":"2026-06-07","source":"LinkedIn","jobLink":"https://example.com/job","sourceUrls":["https://example.com/job","https://ats.example.com/jobs/123"],"company":"Example Co","role":"Platform Engineer"}'
 ```
 
 Use this endpoint for AI-assisted job ingestion when the app is running. If the
 app is not running, update `data/applications.json` carefully and validate it
 with `node -e "JSON.parse(require('fs').readFileSync('data/applications.json'))"`.
+`POST /api/agent/applications` upserts by known source URLs when `AGENT_TOKEN`
+is configured. Browser-created applications remain create-only.
 
 ## Development Guidelines
 

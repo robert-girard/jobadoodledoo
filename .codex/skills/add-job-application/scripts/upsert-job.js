@@ -50,6 +50,7 @@ function normalizeApplication(input, existing = {}) {
     dateApplied: String(input.dateApplied || existing.dateApplied || today()),
     source: String(input.source || existing.source || "LinkedIn"),
     jobLink: normalizeJobLink(input.jobLink || existing.jobLink),
+    sourceUrls: normalizeSourceUrls(input, existing),
     company: String(input.company || existing.company || "").trim(),
     companySite: String(input.companySite ?? existing.companySite ?? ""),
     role: String(input.role || existing.role || "").trim(),
@@ -66,6 +67,35 @@ function normalizeApplication(input, existing = {}) {
     createdAt: existing.createdAt || input.createdAt || now,
     updatedAt: now
   };
+}
+
+function normalizeSourceUrls(input, existing = {}) {
+  const urls = [
+    existing.jobLink,
+    ...(Array.isArray(existing.sourceUrls) ? existing.sourceUrls : []),
+    input.jobLink,
+    ...(Array.isArray(input.sourceUrls) ? input.sourceUrls : []),
+    ...(Array.isArray(input.alternateJobLinks) ? input.alternateJobLinks : []),
+    ...(Array.isArray(input.sourceLinks) ? input.sourceLinks : [])
+  ];
+  if (typeof input.sourceUrls === "string") urls.push(...extractUrls(input.sourceUrls));
+  if (typeof input.alternateJobLinks === "string") urls.push(...extractUrls(input.alternateJobLinks));
+  if (typeof input.sourceLinks === "string") urls.push(...extractUrls(input.sourceLinks));
+  const seen = new Set();
+  return urls
+    .map((url) => normalizeJobLink(url))
+    .map((url) => String(url || "").trim())
+    .filter((url) => {
+      if (!url) return false;
+      const key = url.toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function extractUrls(value) {
+  return String(value || "").match(/https?:\/\/[^\s),;\]"']+/g) || [];
 }
 
 function normalizeJobDetails(value) {

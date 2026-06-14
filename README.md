@@ -10,6 +10,7 @@ showing any application data.
 - Track date applied, source, listing link, company, company site, role,
   compensation, work mode, office frequency, job description, resume used, cover
   letter, status, and notes.
+- Store alternate source URLs for mirrored listings and agent deduping.
 - Search, filter, and sort applications in the browser.
 - Password-protected UI with local file storage.
 - Optional bearer-token API for an AI agent or skill to add applications.
@@ -54,6 +55,10 @@ curl -X POST http://localhost:3000/api/agent/applications \
     "dateApplied": "2026-06-07",
     "source": "LinkedIn",
     "jobLink": "https://example.com/job",
+    "sourceUrls": [
+      "https://example.com/job",
+      "https://ats.example.com/jobs/123"
+    ],
     "company": "Example Co",
     "role": "Platform Engineer",
     "salary": "$120k-$150k",
@@ -65,3 +70,6 @@ curl -X POST http://localhost:3000/api/agent/applications \
 ```
 
 Required fields are `dateApplied`, `source`, `jobLink`, `company`, and `role`.
+`sourceUrls` is optional. The agent endpoint upserts by any known listing URL,
+including `jobLink`, `sourceUrls`, and URLs found in notes/details, so the same
+job from different boards can update one record.
