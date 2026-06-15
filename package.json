@@ -4,6 +4,9 @@
   "private": true,
   "description": "Private job application tracker for a homelab.",
   "scripts": {
+    "check": "node --check server.js && node --check public/app.js && node --check .codex/skills/add-job-application/scripts/upsert-job.js && node --check .codex/skills/add-job-application-api/scripts/post-job.js",
+    "test": "node --test",
+    "ci": "npm run check && npm test",
     "start": "node server.js",
     "dev": "NODE_ENV=development node server.js"
   },

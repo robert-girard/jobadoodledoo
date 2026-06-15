@@ -206,7 +206,7 @@ function normalizeJobDetails(value) {
 function normalizeUrlForMatch(value) {
   const raw = String(value || "").trim();
   if (!raw) return "";
-  const linkedIn = raw.match(/linkedin\.com\/jobs\/view\/(?:[^/?#-]+-)?(\d+)/i);
+  const linkedIn = raw.match(/linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d+)/i);
   if (linkedIn) return `linkedin:jobs:${linkedIn[1]}`;
   try {
     const url = new URL(raw);
@@ -437,15 +437,34 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-ensureStore()
-  .then(() => {
-    server.listen(PORT, HOST, () => {
-      console.log(`Jobadoodledoo listening on http://${HOST}:${PORT}`);
-      if (!APP_PASSWORD) console.warn("APP_PASSWORD is not set. Login will be disabled until configured.");
-      if (!process.env.SESSION_SECRET) console.warn("SESSION_SECRET is not set. Sessions reset on restart.");
+function start() {
+  return ensureStore()
+    .then(
+      () =>
+        new Promise((resolve) => {
+          server.listen(PORT, HOST, () => {
+            console.log(`Jobadoodledoo listening on http://${HOST}:${PORT}`);
+            if (!APP_PASSWORD) console.warn("APP_PASSWORD is not set. Login will be disabled until configured.");
+            if (!process.env.SESSION_SECRET) console.warn("SESSION_SECRET is not set. Sessions reset on restart.");
+            resolve(server);
+          });
+        })
+    )
+    .catch((error) => {
+      console.error(error);
+      process.exit(1);
     });
-  })
-  .catch((error) => {
-    console.error(error);
-    process.exit(1);
-  });
+}
+
+if (require.main === module) {
+  start();
+}
+
+module.exports = {
+  server,
+  ensureStore,
+  loadStore,
+  normalizeApplication,
+  normalizeUrlForMatch,
+  findApplicationByUrls
+};

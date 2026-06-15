@@ -22,7 +22,7 @@ function writeJson(file, value) {
 
 function normalizeJobLink(value) {
   const raw = String(value || "").trim();
-  const match = raw.match(/linkedin\.com\/jobs\/view\/(?:[^/?#-]+-)?(\d+)/i);
+  const match = raw.match(/linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d+)/i);
   if (match) return `https://www.linkedin.com/jobs/view/${match[1]}/`;
   return raw;
 }
