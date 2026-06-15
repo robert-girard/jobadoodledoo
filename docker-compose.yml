@@ -10,6 +10,6 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       AGENT_TOKEN: ${AGENT_TOKEN:-}
     volumes:
-      - ./data:/data
+      - ${JOBADOODLEDOO_DATA_DIR:-./data}:/data
     ports:
       - "3000:3000"
