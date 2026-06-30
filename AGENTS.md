@@ -7,21 +7,29 @@ behind NGINX Proxy Manager and/or Cloudflare Tunnel.
 
 The current app is intentionally small:
 
-- Node.js HTTP server with no external runtime dependencies.
+- Node.js HTTP server with a small set of runtime dependencies.
 - Static browser UI in `public/`.
-- Local JSON persistence in `data/applications.json`.
-- Password-protected browser session.
-- Optional bearer-token API for agent-created application records.
+- Local SQLite persistence in `data/jobadoodledoo.sqlite` by default.
+- OIDC browser login through Keycloak when configured.
+- Password-protected browser session as a local fallback when OIDC is not
+  configured.
+- User-scoped application data.
+- Optional temporary bearer-token bridge and Keycloak-authorized path for
+  agent-created application records.
 - Docker and Docker Compose support.
 
 ## Important Files
 
-- `server.js`: HTTP server, auth, API routes, JSON persistence, listing preview.
+- `server.js`: HTTP server, auth, API routes, SQLite-backed application access,
+  listing preview.
+- `lib/`: auth, SQLite repository, and shared normalization helpers.
+- `scripts/migrate-json-to-sqlite.js`: dry-run-by-default JSON migration tool.
 - `public/index.html`: UI markup.
 - `public/app.js`: browser state, form handling, API calls, filtering/sorting.
 - `public/styles.css`: responsive UI styling.
-- `data/applications.json`: local private application data. This is ignored by
-  git and should not be committed.
+- `data/jobadoodledoo.sqlite`: local private application data. `data/` is
+  ignored by git and should not be committed.
+- `data/applications.json`: legacy JSON data source for migration only.
 - `.codex/skills/add-job-application/`: repo-local skill for adding or updating
   application records from job posting URLs.
 - `docker-compose.yml`: homelab deployment entry point.
@@ -36,6 +44,8 @@ Development:
 APP_PASSWORD="test-password" \
 SESSION_SECRET="$(openssl rand -hex 32)" \
 AGENT_TOKEN="dev-agent-token" \
+AGENT_OWNER_USERNAME="robert" \
+DATABASE_FILE="./data/jobadoodledoo.sqlite" \
 PORT=3000 \
 npm run dev
 ```
@@ -49,8 +59,7 @@ docker compose up -d --build
 Syntax checks:
 
 ```bash
-node --check server.js
-node --check public/app.js
+npm run check
 ```
 
 Docker build check:
@@ -67,9 +76,18 @@ curl -s http://127.0.0.1:3000/api/health
 
 ## Required Environment
 
-- `APP_PASSWORD`: required for browser login.
-- `SESSION_SECRET`: required for stable signed session cookies.
-- `AGENT_TOKEN`: optional; enables `POST /api/agent/applications`.
+- `OIDC_ISSUER`: required for Keycloak/OIDC browser login.
+- `OIDC_CLIENT_ID`: required for Keycloak/OIDC browser login.
+- `OIDC_AUDIENCE`: required for API access-token audience checks; defaults to
+  client id if unset.
+- `OIDC_REDIRECT_URI`: browser login redirect URI.
+- `OIDC_POST_LOGOUT_REDIRECT_URI`: browser logout redirect URI.
+- `DATABASE_FILE`: optional, defaults to `./data/jobadoodledoo.sqlite` locally
+  and `/data/jobadoodledoo.sqlite` in Docker.
+- `APP_PASSWORD`: optional fallback browser login when OIDC is not configured.
+- `SESSION_SECRET`: required only for stable fallback password sessions.
+- `AGENT_TOKEN`: optional temporary bridge for `POST /api/agent/applications`.
+- `AGENT_OWNER_USERNAME`: owner for temporary agent bridge, defaults to `robert`.
 - `PORT`: optional, defaults to `3000`.
 - `DATA_DIR`: optional, defaults to `./data` locally and `/data` in Docker.
 
@@ -129,7 +147,8 @@ Required fields enforced by the API:
 Optional `sourceUrls` stores all known URLs for the same listing. The agent API
 uses `jobLink`, `sourceUrls`, and URLs found in notes/details to upsert records,
 so mirrored listings from Monster, LinkedIn, Lever, Greenhouse, etc. can update
-the same application instead of creating duplicates.
+the same application instead of creating duplicates. URL upserts are scoped by
+user.
 
 Allowed `workMode` values:
 
@@ -147,7 +166,7 @@ Allowed `status` values:
 
 ## Agent API
 
-When `AGENT_TOKEN` is set:
+Temporary bridge when `AGENT_TOKEN` is set:
 
 ```bash
 curl -X POST http://localhost:3000/api/agent/applications \
@@ -156,17 +175,20 @@ curl -X POST http://localhost:3000/api/agent/applications \
   -d '{"dateApplied":"2026-06-07","source":"LinkedIn","jobLink":"https://example.com/job","sourceUrls":["https://example.com/job","https://ats.example.com/jobs/123"],"company":"Example Co","role":"Platform Engineer"}'
 ```
 
-Use this endpoint for AI-assisted job ingestion when the app is running. If the
-app is not running, update `data/applications.json` carefully and validate it
-with `node -e "JSON.parse(require('fs').readFileSync('data/applications.json'))"`.
-`POST /api/agent/applications` upserts by known source URLs when `AGENT_TOKEN`
-is configured. Browser-created applications remain create-only.
+Use this endpoint for AI-assisted job ingestion when the app is running.
+Temporary bridge records are assigned to `AGENT_OWNER_USERNAME`, which defaults
+to `robert`. The preferred final model is a Keycloak-issued agent/service token
+with an agent authorization claim and an explicit target user claim.
+
+If the app is not running, prefer importing through
+`scripts/migrate-json-to-sqlite.js` or a future CLI path instead of editing the
+SQLite database manually.
 
 ## Development Guidelines
 
 - Keep the app dependency-light unless a new dependency clearly pays for itself.
 - Preserve private-by-default behavior. Do not expose application data without
-  auth or agent token checks.
+  OIDC auth, fallback session auth, or scoped agent auth checks.
 - Do not commit `data/`, `.env`, `output/`, `.playwright-cli/`, or generated
   browser artifacts.
 - Prefer focused edits over framework rewrites.
@@ -186,8 +208,8 @@ MVP includes:
 - Job listing source, links, company, role, salary, work mode/frequency,
   description, resume, cover letter, status, and notes.
 - Search, filter, and sort.
-- Password-protected local storage.
-- Agent-created listings through API.
+- OIDC login/logout and user-scoped local storage.
+- Agent-created listings through temporary bridge or Keycloak-authorized API.
 
 Out of scope for now:
 

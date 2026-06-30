@@ -54,13 +54,14 @@ test.after(async () => {
   await fs.rm(dataDir, { recursive: true, force: true });
 });
 
-async function tokenFor(username) {
+async function tokenFor(username, claims = {}) {
   const { SignJWT } = await import("jose");
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({
     email: `${username}@example.test`,
     preferred_username: username,
-    name: username
+    name: username,
+    ...claims
   })
     .setProtectedHeader({ alg: "RS256", kid: "authz-test-key" })
     .setIssuer("https://auth.example.test/realms/jobadoodledoo")
@@ -82,6 +83,10 @@ async function request(pathname, options = {}) {
 
 async function authHeaders(username) {
   return { Authorization: `Bearer ${await tokenFor(username)}` };
+}
+
+async function bearerHeaders(token) {
+  return { Authorization: `Bearer ${token}` };
 }
 
 function applicationPayload(overrides = {}) {
@@ -153,4 +158,44 @@ test("the same normalized listing URL can exist for different users", async () =
   assert.equal(robertCreated.response.status, 201);
   assert.equal(aliceCreated.response.status, 201);
   assert.notEqual(robertCreated.body.application.id, aliceCreated.body.application.id);
+});
+
+test("Keycloak-authorized agent token upserts for exactly one mapped user", async () => {
+  const agentToken = await tokenFor("jobadoodledoo-agent", {
+    jobadoodledoo_agent: true,
+    jobadoodledoo_username: "agent-robert",
+    jobadoodledoo_user_sub: "agent-robert-subject"
+  });
+  const agentHeaders = await bearerHeaders(agentToken);
+
+  const created = await request("/api/agent/applications", {
+    method: "POST",
+    headers: agentHeaders,
+    body: JSON.stringify(applicationPayload({ company: "Agent Co" }))
+  });
+  assert.equal(created.response.status, 201);
+
+  const targetHeaders = await authHeaders("agent-robert");
+  const otherHeaders = await authHeaders("agent-alice");
+  const targetList = await request("/api/applications", { headers: targetHeaders });
+  const otherList = await request("/api/applications", { headers: otherHeaders });
+
+  assert.equal(targetList.body.applications.length, 1);
+  assert.equal(targetList.body.applications[0].company, "Agent Co");
+  assert.equal(otherList.body.applications.length, 0);
+});
+
+test("Keycloak token without agent authorization cannot use agent endpoint", async () => {
+  const unprivilegedToken = await tokenFor("not-an-agent", {
+    jobadoodledoo_username: "agent-robert"
+  });
+
+  const rejected = await request("/api/agent/applications", {
+    method: "POST",
+    headers: await bearerHeaders(unprivilegedToken),
+    body: JSON.stringify(applicationPayload({ company: "Rejected Co" }))
+  });
+
+  assert.equal(rejected.response.status, 401);
+  assert.equal(rejected.body.error, "Missing or invalid agent token");
 });
