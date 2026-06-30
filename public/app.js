@@ -1,7 +1,11 @@
 const state = {
   applications: [],
   editingId: null,
-  expandedIds: new Set()
+  expandedIds: new Set(),
+  authConfig: null,
+  userManager: null,
+  oidcUser: null,
+  me: null
 };
 
 const fields = [
@@ -26,26 +30,127 @@ const fields = [
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
+  const token = await accessToken();
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {})
+    },
     ...options
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && state.authConfig?.enabled) {
+    await clearOidcState();
+    showLogin("Sign in again to continue.");
+  }
   if (!response.ok) throw new Error(data.error || "Request failed");
   return data;
 }
 
 async function boot() {
-  const session = await api("/api/session");
-  $("loginView").hidden = session.authenticated;
-  $("appView").hidden = !session.authenticated;
-  if (!session.authConfigured) {
-    $("loginError").textContent = "Set APP_PASSWORD on the server before signing in.";
+  const config = await api("/api/config", { skipAuth: true });
+  state.authConfig = config.auth;
+  configureLoginView();
+
+  if (state.authConfig.enabled) {
+    await bootOidc();
+    return;
   }
+
+  const session = await api("/api/session", { skipAuth: true });
+  if (!session.authConfigured) $("loginError").textContent = "Set APP_PASSWORD or OIDC configuration on the server.";
   if (session.authenticated) {
-    setDefaultDate();
-    await loadApplications();
+    await enterApp(await api("/api/me"));
+  } else {
+    showLogin();
   }
+}
+
+async function bootOidc() {
+  state.userManager = new oidc.UserManager({
+    authority: state.authConfig.authority,
+    client_id: state.authConfig.clientId,
+    redirect_uri: state.authConfig.redirectUri || window.location.origin + "/",
+    post_logout_redirect_uri: state.authConfig.postLogoutRedirectUri || window.location.origin + "/",
+    response_type: "code",
+    scope: state.authConfig.scope || "openid profile email",
+    automaticSilentRenew: true,
+    loadUserInfo: true
+  });
+
+  state.userManager.events.addAccessTokenExpired(async () => {
+    await clearOidcState();
+    showLogin("Sign in again to continue.");
+  });
+  state.userManager.events.addSilentRenewError(async () => {
+    await clearOidcState();
+    showLogin("Sign in again to continue.");
+  });
+
+  if (window.location.search.includes("code=") || window.location.search.includes("error=")) {
+    try {
+      state.oidcUser = await state.userManager.signinRedirectCallback();
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch (error) {
+      showLogin(error.message);
+      return;
+    }
+  } else {
+    state.oidcUser = await state.userManager.getUser();
+  }
+
+  if (!state.oidcUser || state.oidcUser.expired) {
+    showLogin();
+    return;
+  }
+
+  await enterApp(await api("/api/me"));
+}
+
+async function accessToken() {
+  if (!state.authConfig?.enabled || !state.userManager) return "";
+  let user = state.oidcUser || (await state.userManager.getUser());
+  if (!user) return "";
+  if (user.expired) {
+    try {
+      user = await state.userManager.signinSilent();
+    } catch {
+      await clearOidcState();
+      return "";
+    }
+  }
+  state.oidcUser = user;
+  return user.access_token || "";
+}
+
+async function clearOidcState() {
+  if (state.userManager) await state.userManager.removeUser().catch(() => {});
+  state.oidcUser = null;
+  state.me = null;
+}
+
+function configureLoginView() {
+  const oidcEnabled = Boolean(state.authConfig?.enabled);
+  $("passwordField").hidden = oidcEnabled;
+  $("password").required = !oidcEnabled;
+  $("loginButton").textContent = oidcEnabled ? "Sign in with Keycloak" : "Sign in";
+}
+
+function showLogin(message = "") {
+  $("loginView").hidden = false;
+  $("appView").hidden = true;
+  $("loginError").textContent = message;
+}
+
+async function enterApp(me) {
+  state.me = me.user;
+  $("loginView").hidden = true;
+  $("appView").hidden = false;
+  $("userIdentity").textContent =
+    state.me?.name || state.me?.preferredUsername || state.me?.email ? `Signed in as ${state.me.name || state.me.preferredUsername || state.me.email}` : "";
+  setDefaultDate();
+  await loadApplications();
 }
 
 function setDefaultDate() {
@@ -419,19 +524,29 @@ function formatDateTime(value) {
 $("loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("loginError").textContent = "";
+  if (state.authConfig?.enabled) {
+    await state.userManager.signinRedirect();
+    return;
+  }
   try {
     await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
-    await boot();
+    await enterApp(await api("/api/me"));
   } catch (error) {
     $("loginError").textContent = error.message;
   }
 });
 
 $("logoutButton").addEventListener("click", async () => {
-  await api("/api/logout", { method: "POST" });
+  await api("/api/logout", { method: "POST" }).catch(() => {});
   state.applications = [];
-  $("loginView").hidden = false;
-  $("appView").hidden = true;
+  if (state.authConfig?.enabled && state.userManager) {
+    await state.userManager.signoutRedirect().catch(async () => {
+      await clearOidcState();
+      showLogin();
+    });
+    return;
+  }
+  showLogin();
 });
 
 $("applicationForm").addEventListener("submit", async (event) => {
