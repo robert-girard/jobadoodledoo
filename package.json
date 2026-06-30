@@ -12,5 +12,10 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "jose": "^6.2.3",
+    "oidc-client-ts": "^3.5.0"
   }
 }
