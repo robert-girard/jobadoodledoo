@@ -15,6 +15,11 @@ SQLite, and user-scoped data migration is implemented.
 
 ## Keycloak Configuration To Confirm
 
+Terraform starter config was added at
+`terraform/keycloak-jobadoodledoo.tf`. It assumes the Keycloak instance exists
+and creates/manages the Jobadoodledoo realm, browser client, agent client,
+roles, audience mappers, and service-agent claims.
+
 - Realm name.
 - Public browser client settings:
   - Authorization code flow with PKCE.
