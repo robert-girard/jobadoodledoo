@@ -54,7 +54,7 @@ flowchart LR
   TokenVerify --> Users[(users table)]
   Server --> Apps[(applications table)]
   Server --> Settings[(user_settings table)]
-  Agent[Agent API token or future user-scoped token] --> Server
+  Agent[Jobadoodledoo API token] --> Server
 
   Apps -. owner_user_id .-> Users
   Settings -. user_id .-> Users
@@ -246,7 +246,7 @@ Development:
 PORT=3000
 DATABASE_FILE=./data/jobadoodledoo.sqlite
 OIDC_ISSUER=http://localhost:8080/realms/jobadoodledoo
-OIDC_CLIENT_ID=jobadoodledoo-local
+OIDC_CLIENT_ID=jobadoodledoo
 OIDC_AUDIENCE=jobadoodledoo
 OIDC_REDIRECT_URI=http://localhost:3000/
 OIDC_POST_LOGOUT_REDIRECT_URI=http://localhost:3000/
@@ -368,37 +368,32 @@ Current behavior:
 
 - One `AGENT_TOKEN` can create or upsert records in the global dataset.
 
-Target behavior options:
+Target behavior:
 
-1. Keycloak-issued agent/service tokens:
-   - Agent obtains a service token from Keycloak.
-   - Agent sends a Keycloak access token to Jobadoodledoo.
-   - The app verifies the token with the same issuer/JWKS validation path used
-     for browser requests.
-   - The token must either identify the user directly or include an explicit,
-     authorized user mapping claim that the app can enforce.
-   - This keeps authentication and authorization centered in Keycloak.
-
-2. Temporary migration bridge:
+1. Temporary migration bridge:
    - Keep `AGENT_TOKEN`, but require `AGENT_USER_EMAIL` in env.
    - All agent-created records belong to that configured user.
    - Acceptable only as an interim single-user deployment step.
 
-3. App-owned per-user agent tokens:
+2. Admin-managed Jobadoodledoo API tokens:
    - Store hashed agent tokens per user in SQLite.
    - Agent requests authenticate as one user and upsert only that user's records.
-   - This is a fallback if Keycloak service-token flow is not practical.
+   - Keycloak identifies human users and grants admin authorization.
+   - Admin users manage token creation and revocation from a settings page.
+   - Raw token values are shown only once at creation time.
+   - Each token carries explicit scopes such as `applications:write`.
 
 Recommended first implementation:
 
 - Use the temporary bridge if agent ingestion must keep working immediately.
 - Configure the bridge for `robert` during the first migration step, for example
   with `AGENT_OWNER_USERNAME=robert`.
-- Replace the temporary bridge with Keycloak-authorized agent access in Phase 5.
-- Only add app-owned per-user agent tokens if Keycloak service-token access turns
-  out to be impractical. If app-owned tokens are added, each token must be scoped
-  to exactly one user and must not be able to read, create, update, or upsert
-  another user's applications.
+- Replace the temporary bridge with admin-managed Jobadoodledoo API tokens in
+  Phase 5.
+- Require a Keycloak admin role, expected to be `jobadoodledoo:admin`, before a
+  user can create, revoke, or view metadata for automation tokens.
+- Each token must be scoped to exactly one user and must not be able to read,
+  create, update, or upsert another user's applications.
 
 ## Phased Task Plan
 
@@ -412,7 +407,7 @@ Recommended first implementation:
 - [x] Confirm production app URL and Keycloak issuer URL are unknown for now and
       must remain configurable through environment variables.
 - [x] Decide short-term agent API ownership model: temporary owner bridge for
-      `robert`, followed by Keycloak-authorized agent access.
+      `robert`, followed by admin-managed Jobadoodledoo API tokens.
 - [ ] Add OIDC and SQLite environment variables to deployment docs.
 
 ### Phase 1: SQLite Foundation
@@ -463,6 +458,8 @@ Recommended first implementation:
 - [ ] Apply `user_id` predicates to every application query and mutation.
 - [ ] Ensure update/delete returns `404` for records owned by another user.
 - [ ] Ensure URL upsert dedupes only within the authenticated user's records.
+- [ ] Preserve job-board identity query parameters during URL normalization,
+      including Indeed `viewjob?jk=...`, while still dropping tracking params.
 - [ ] Add tests proving User A cannot list, edit, delete, or upsert User B's
       applications.
 - [ ] Add tests for duplicate normalized URLs across different users.
@@ -488,24 +485,20 @@ Recommended first implementation:
 - [ ] Implement chosen short-term owner mapping for agent-created records.
 - [ ] Update `.codex/skills/add-job-application-api` expectations if endpoint
       auth or payload changes.
-- [ ] Define the Keycloak service/client flow for agent access:
-      - [ ] client credentials, token exchange, or another approved Keycloak
-            flow.
-      - [ ] exact claim used to identify or authorize the target user.
-      - [ ] role/group/audience required for agent write access.
-- [ ] Verify Keycloak-issued agent tokens with the same JWT/JWKS path as browser
-      tokens.
-- [ ] Resolve the agent request to exactly one local user.
+- [ ] Add an `agent_tokens` table with hashed token, `user_id`, name, scopes,
+      created, last-used, optional expiration, and revoked fields.
+- [ ] Add admin authorization based on a Keycloak role, expected to be
+      `jobadoodledoo:admin`.
+- [ ] Add a settings page for admin token management.
+- [ ] Add token creation and revocation endpoints guarded by admin auth.
+- [ ] Show raw token values only once at creation time.
+- [ ] Resolve each token-authenticated agent request to exactly one local user.
+- [ ] Enforce token scopes, starting with application create/upsert.
 - [ ] Ensure agent upserts use the same user-scoped repository methods as browser
       requests.
-- [ ] Add tests proving Keycloak-authorized agent access cannot write to another
-      user's applications.
-- [ ] Keep app-owned per-user agent tokens as a fallback only if Keycloak
-      service-token access is not practical:
-      - [ ] `agent_tokens` table with hashed token, `user_id`, name, created,
-            last-used, revoked fields.
-      - [ ] Token creation/revocation CLI or UI.
-      - [ ] Tests for app-owned agent token isolation.
+- [ ] Add tests proving app-owned API tokens cannot write to another user's
+      applications.
+- [ ] Add tests proving non-admin users cannot create or revoke API tokens.
 
 ### Phase 6: Deployment and Cutover
 
@@ -523,6 +516,11 @@ Recommended first implementation:
 
 - [ ] Add `/api/me/settings` GET/PUT endpoints.
 - [ ] Store settings in `user_settings.settings_json`.
+- [ ] Refresh the application list automatically after API/agent-created records
+      are added. Start with simple polling; consider server-sent events if
+      polling is not responsive enough.
+- [ ] Make the sidebar layout static while the application list scrolls, keeping
+      logout and navigation controls visible.
 - [ ] Candidate settings:
       - [ ] default resume
       - [ ] default source
@@ -538,7 +536,7 @@ Local app:
 ```bash
 DATABASE_FILE=./data/jobadoodledoo.sqlite \
 OIDC_ISSUER=http://localhost:8080/realms/jobadoodledoo \
-OIDC_CLIENT_ID=jobadoodledoo-local \
+OIDC_CLIENT_ID=jobadoodledoo \
 OIDC_AUDIENCE=jobadoodledoo \
 OIDC_REDIRECT_URI=http://localhost:3000/ \
 OIDC_POST_LOGOUT_REDIRECT_URI=http://localhost:3000/ \

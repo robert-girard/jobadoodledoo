@@ -14,8 +14,8 @@ The current app is intentionally small:
 - Password-protected browser session as a local fallback when OIDC is not
   configured.
 - User-scoped application data.
-- Optional temporary bearer-token bridge and Keycloak-authorized path for
-  agent-created application records.
+- Optional temporary bearer-token bridge and planned admin-managed API tokens
+  for agent-created application records.
 - Docker and Docker Compose support.
 
 ## Important Files
@@ -177,8 +177,10 @@ curl -X POST http://localhost:3000/api/agent/applications \
 
 Use this endpoint for AI-assisted job ingestion when the app is running.
 Temporary bridge records are assigned to `AGENT_OWNER_USERNAME`, which defaults
-to `robert`. The preferred final model is a Keycloak-issued agent/service token
-with an agent authorization claim and an explicit target user claim.
+to `robert`. The preferred final model is admin-managed Jobadoodledoo API
+tokens. Keycloak identifies human users and admin privileges; Jobadoodledoo
+stores hashed automation tokens, scopes each token, and resolves each token to
+exactly one local user for agent writes.
 
 If the app is not running, prefer importing through
 `scripts/migrate-json-to-sqlite.js` or a future CLI path instead of editing the
@@ -209,7 +211,7 @@ MVP includes:
   description, resume, cover letter, status, and notes.
 - Search, filter, and sort.
 - OIDC login/logout and user-scoped local storage.
-- Agent-created listings through temporary bridge or Keycloak-authorized API.
+- Agent-created listings through temporary bridge or admin-managed API tokens.
 
 Out of scope for now:
 

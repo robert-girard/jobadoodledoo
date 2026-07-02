@@ -15,7 +15,8 @@ Node app, stores data in SQLite, and supports OIDC login through Keycloak.
 - Store alternate source URLs for mirrored listings and agent deduping.
 - Search, filter, and sort applications in the browser.
 - SQLite persistence with a JSON migration command.
-- Temporary single-owner agent bridge and Keycloak-authorized agent token path.
+- Temporary single-owner agent bridge, with a planned admin-managed API token
+  path for automation.
 
 ## Run Locally
 
@@ -33,7 +34,7 @@ OIDC mode with local placeholder values:
 ```bash
 DATABASE_FILE="./data/jobadoodledoo.sqlite" \
 OIDC_ISSUER="http://localhost:8080/realms/jobadoodledoo" \
-OIDC_CLIENT_ID="jobadoodledoo-local" \
+OIDC_CLIENT_ID="jobadoodledoo" \
 OIDC_AUDIENCE="jobadoodledoo" \
 OIDC_REDIRECT_URI="http://localhost:3000/" \
 OIDC_POST_LOGOUT_REDIRECT_URI="http://localhost:3000/" \
@@ -78,10 +79,9 @@ data lives in `/data/jobadoodledoo.sqlite` inside the container and in
 - Access tokens include stable `iss`, `sub`, `email`, `preferred_username`, and
   `name` claims.
 - Configure an audience value that matches `OIDC_AUDIENCE`.
-- For service/agent access, issue a token with an agent authorization marker
-  such as `jobadoodledoo_agent=true` or a role of `jobadoodledoo:agent`, plus a
-  target user claim such as `jobadoodledoo_username`, `jobadoodledoo_user_email`,
-  or `jobadoodledoo_user_sub`.
+- Optional admin role such as `jobadoodledoo:admin` for future in-app settings
+  and API token management. Keycloak remains responsible for human identity and
+  admin authorization; Jobadoodledoo will manage automation tokens itself.
 
 ## JSON Migration
 
@@ -110,7 +110,7 @@ exists, the script writes a timestamped `.bak` copy before importing.
 
 ## Agent API
 
-Temporary bridge while Keycloak service-token access is being configured:
+Temporary bridge until admin-managed API tokens are implemented:
 
 ```bash
 curl -X POST http://localhost:3000/api/agent/applications \
@@ -137,10 +137,11 @@ curl -X POST http://localhost:3000/api/agent/applications \
 With the temporary bridge, records are assigned to `AGENT_OWNER_USERNAME`, which
 defaults to `robert`.
 
-The preferred final model is a Keycloak-issued agent/service access token. The
-token must be authorized for agent writes and must identify exactly one target
-Jobadoodledoo user. Agent upserts use the same user-scoped storage path as
-browser requests.
+The preferred final model is admin-managed Jobadoodledoo API tokens. An admin
+authenticated through Keycloak will be able to create and revoke scoped tokens
+from a settings page. Tokens will be stored hashed in SQLite, shown only once at
+creation time, and resolved to exactly one local user for agent writes. Agent
+upserts will use the same user-scoped storage path as browser requests.
 
 Required application fields are `dateApplied`, `source`, `jobLink`, `company`,
 and `role`. `sourceUrls` is optional. The agent endpoint upserts by any known

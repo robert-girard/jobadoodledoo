@@ -8,7 +8,7 @@
     "test": "node --test",
     "ci": "npm run check && npm test",
     "start": "node server.js",
-    "dev": "NODE_ENV=development node server.js",
+    "dev": "NODE_ENV=development node --env-file=.env server.js",
     "migrate:json": "node scripts/migrate-json-to-sqlite.js"
   },
   "engines": {
