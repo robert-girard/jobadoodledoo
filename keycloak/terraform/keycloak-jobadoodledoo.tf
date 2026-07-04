@@ -53,12 +53,6 @@ variable "browser_client_id" {
   default     = "jobadoodledoo"
 }
 
-variable "agent_client_id" {
-  description = "Confidential service client id used by automated job ingestion."
-  type        = string
-  default     = "jobadoodledoo-agent"
-}
-
 variable "app_redirect_uris" {
   description = "Allowed browser redirect URIs."
   type        = list(string)
@@ -101,24 +95,6 @@ variable "sso_session_max_lifespan" {
   default     = "24h"
 }
 
-variable "agent_target_username" {
-  description = "Temporary target username for service-agent writes. The app resolves this to one local user."
-  type        = string
-  default     = "robert"
-}
-
-variable "agent_target_user_sub" {
-  description = "Optional durable Keycloak subject for the target user. Set this when Robert's Keycloak sub is known."
-  type        = string
-  default     = ""
-}
-
-variable "agent_target_user_email" {
-  description = "Optional email claim for the target user."
-  type        = string
-  default     = ""
-}
-
 resource "keycloak_realm" "jobadoodledoo" {
   realm   = var.realm_name
   enabled = true
@@ -146,41 +122,16 @@ resource "keycloak_openid_client" "browser" {
   web_origins                     = var.app_web_origins
 }
 
-resource "keycloak_openid_client" "agent" {
-  realm_id  = keycloak_realm.jobadoodledoo.id
-  client_id = var.agent_client_id
-  name      = "Jobadoodledoo Agent"
-  enabled   = true
-
-  access_type                  = "CONFIDENTIAL"
-  standard_flow_enabled        = false
-  implicit_flow_enabled        = false
-  direct_access_grants_enabled = false
-  service_accounts_enabled     = true
-}
-
 resource "keycloak_role" "user" {
   realm_id    = keycloak_realm.jobadoodledoo.id
   name        = "jobadoodledoo:user"
   description = "Can use the Jobadoodledoo browser application."
 }
 
-resource "keycloak_role" "agent" {
-  realm_id    = keycloak_realm.jobadoodledoo.id
-  name        = "jobadoodledoo:agent"
-  description = "Can create or upsert Jobadoodledoo application records through the agent API."
-}
-
 resource "keycloak_role" "admin" {
   realm_id    = keycloak_realm.jobadoodledoo.id
   name        = "jobadoodledoo:admin"
-  description = "Reserved for future Jobadoodledoo administration features."
-}
-
-resource "keycloak_openid_client_service_account_realm_role" "agent_service_account_role" {
-  realm_id                = keycloak_realm.jobadoodledoo.id
-  service_account_user_id = keycloak_openid_client.agent.service_account_user_id
-  role                    = keycloak_role.agent.name
+  description = "Can manage Jobadoodledoo application settings and API tokens."
 }
 
 resource "keycloak_openid_audience_protocol_mapper" "browser_audience" {
@@ -193,72 +144,6 @@ resource "keycloak_openid_audience_protocol_mapper" "browser_audience" {
   add_to_id_token          = false
 }
 
-resource "keycloak_openid_audience_protocol_mapper" "agent_audience" {
-  realm_id  = keycloak_realm.jobadoodledoo.id
-  client_id = keycloak_openid_client.agent.id
-  name      = "jobadoodledoo-agent-audience"
-
-  included_custom_audience = var.browser_client_id
-  add_to_access_token      = true
-  add_to_id_token          = false
-}
-
-resource "keycloak_openid_hardcoded_claim_protocol_mapper" "agent_marker" {
-  realm_id  = keycloak_realm.jobadoodledoo.id
-  client_id = keycloak_openid_client.agent.id
-  name      = "jobadoodledoo-agent-marker"
-
-  claim_name          = "jobadoodledoo_agent"
-  claim_value         = "true"
-  claim_value_type    = "boolean"
-  add_to_access_token = true
-  add_to_id_token     = false
-  add_to_userinfo     = false
-}
-
-resource "keycloak_openid_hardcoded_claim_protocol_mapper" "agent_target_username" {
-  realm_id  = keycloak_realm.jobadoodledoo.id
-  client_id = keycloak_openid_client.agent.id
-  name      = "jobadoodledoo-agent-target-username"
-
-  claim_name          = "jobadoodledoo_username"
-  claim_value         = var.agent_target_username
-  claim_value_type    = "String"
-  add_to_access_token = true
-  add_to_id_token     = false
-  add_to_userinfo     = false
-}
-
-resource "keycloak_openid_hardcoded_claim_protocol_mapper" "agent_target_sub" {
-  count = var.agent_target_user_sub == "" ? 0 : 1
-
-  realm_id  = keycloak_realm.jobadoodledoo.id
-  client_id = keycloak_openid_client.agent.id
-  name      = "jobadoodledoo-agent-target-sub"
-
-  claim_name          = "jobadoodledoo_user_sub"
-  claim_value         = var.agent_target_user_sub
-  claim_value_type    = "String"
-  add_to_access_token = true
-  add_to_id_token     = false
-  add_to_userinfo     = false
-}
-
-resource "keycloak_openid_hardcoded_claim_protocol_mapper" "agent_target_email" {
-  count = var.agent_target_user_email == "" ? 0 : 1
-
-  realm_id  = keycloak_realm.jobadoodledoo.id
-  client_id = keycloak_openid_client.agent.id
-  name      = "jobadoodledoo-agent-target-email"
-
-  claim_name          = "jobadoodledoo_user_email"
-  claim_value         = var.agent_target_user_email
-  claim_value_type    = "String"
-  add_to_access_token = true
-  add_to_id_token     = false
-  add_to_userinfo     = false
-}
-
 output "jobadoodledoo_oidc_issuer" {
   value = "${var.keycloak_url}/realms/${keycloak_realm.jobadoodledoo.realm}"
 }
@@ -269,13 +154,4 @@ output "jobadoodledoo_oidc_client_id" {
 
 output "jobadoodledoo_oidc_audience" {
   value = var.browser_client_id
-}
-
-output "jobadoodledoo_agent_client_id" {
-  value = keycloak_openid_client.agent.client_id
-}
-
-output "jobadoodledoo_agent_client_secret" {
-  value     = keycloak_openid_client.agent.client_secret
-  sensitive = true
 }
