@@ -6,9 +6,19 @@ services:
     environment:
       PORT: "3000"
       DATA_DIR: /data
-      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD}
-      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      DATABASE_FILE: /data/jobadoodledoo.sqlite
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
+      OIDC_POST_LOGOUT_REDIRECT_URI: ${OIDC_POST_LOGOUT_REDIRECT_URI:-}
+      OIDC_SCOPE: ${OIDC_SCOPE:-openid profile email}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
       AGENT_TOKEN: ${AGENT_TOKEN:-}
+      AGENT_OWNER_USERNAME: ${AGENT_OWNER_USERNAME:-robert}
+      AGENT_OWNER_EMAIL: ${AGENT_OWNER_EMAIL:-}
+      AGENT_OWNER_SUB: ${AGENT_OWNER_SUB:-}
     volumes:
       - jobadoodledoo-data:/data
     ports:

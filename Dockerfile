@@ -1,11 +1,16 @@
-FROM node:22-alpine
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 ENV NODE_ENV=production
 ENV DATA_DIR=/data
+ENV DATABASE_FILE=/data/jobadoodledoo.sqlite
 
-COPY package.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
 COPY server.js ./
+COPY lib ./lib
+COPY scripts ./scripts
 COPY public ./public
 
 RUN mkdir -p /data && chown -R node:node /data /app

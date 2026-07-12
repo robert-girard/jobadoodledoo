@@ -144,6 +144,12 @@ h2 {
   color: #86d3cb;
 }
 
+.user-identity {
+  color: #c8d9dd;
+  font-size: 14px;
+  margin: 10px 0 0;
+}
+
 .stats {
   display: grid;
   gap: 12px;

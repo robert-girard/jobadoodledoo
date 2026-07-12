@@ -4,13 +4,19 @@
   "private": true,
   "description": "Private job application tracker for a homelab.",
   "scripts": {
-    "check": "node --check server.js && node --check public/app.js && node --check .codex/skills/add-job-application/scripts/upsert-job.js && node --check .codex/skills/add-job-application-api/scripts/post-job.js",
+    "check": "node --check server.js && node --check public/app.js && node --check lib/application-utils.js && node --check lib/auth.js && node --check lib/database.js && node --check lib/legacy-store.js && node --check scripts/migrate-json-to-sqlite.js && node --check .codex/skills/add-job-application/scripts/upsert-job.js && node --check .codex/skills/add-job-application-api/scripts/post-job.js",
     "test": "node --test",
     "ci": "npm run check && npm test",
     "start": "node server.js",
-    "dev": "NODE_ENV=development node server.js"
+    "dev": "NODE_ENV=development node --env-file=.env server.js",
+    "migrate:json": "node scripts/migrate-json-to-sqlite.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "jose": "^6.2.3",
+    "oidc-client-ts": "^3.5.0"
   }
 }

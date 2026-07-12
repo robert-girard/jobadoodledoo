@@ -16,11 +16,11 @@
         </div>
         <form id="loginForm" class="login-form">
           <input class="sr-only" type="text" autocomplete="username" value="jobadoodledoo" tabindex="-1" aria-hidden="true" />
-          <label>
+          <label id="passwordField">
             Password
             <input id="password" type="password" autocomplete="current-password" required />
           </label>
-          <button type="submit">Sign in</button>
+          <button id="loginButton" type="submit">Sign in</button>
           <p id="loginError" class="error" role="alert"></p>
         </form>
       </section>
@@ -31,6 +31,7 @@
         <div>
           <p class="eyebrow">Jobadoodledoo</p>
           <h1>Applications</h1>
+          <p id="userIdentity" class="user-identity"></p>
         </div>
         <nav class="stats" aria-label="Application summary">
           <div><span id="totalCount">0</span><small>Total</small></div>
@@ -137,6 +138,7 @@
       </section>
     </main>
 
+    <script src="/vendor/oidc-client-ts.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

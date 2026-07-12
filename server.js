@@ -2,6 +2,28 @@ const crypto = require("crypto");
 const fs = require("fs/promises");
 const http = require("http");
 const path = require("path");
+const {
+  bearerToken,
+  oidcConfigFromEnv,
+  publicOidcConfig,
+  verifyAccessToken
+} = require("./lib/auth");
+const {
+  createApplication: createApplicationRecord,
+  deleteApplication,
+  findUser,
+  listApplications,
+  openDatabase,
+  updateApplication,
+  upsertApplicationByUrls,
+  upsertUser
+} = require("./lib/database");
+const {
+  findApplicationByUrls,
+  normalizeApplication,
+  normalizeUrlForMatch,
+  validateApplication
+} = require("./lib/legacy-store");
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -11,9 +33,12 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const APP_PASSWORD = process.env.APP_PASSWORD || "";
 const AGENT_TOKEN = process.env.AGENT_TOKEN || "";
 const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 14;
+const LOCAL_AUTH_ISSUER = "jobadoodledoo:local";
 
 const PUBLIC_DIR = path.join(__dirname, "public");
+const NODE_MODULES_DIR = path.join(__dirname, "node_modules");
 const sessions = new Map();
+let db;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -112,158 +137,57 @@ async function readJson(req) {
 }
 
 async function ensureStore() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  try {
-    await fs.access(DATA_FILE);
-  } catch {
-    await fs.writeFile(DATA_FILE, JSON.stringify({ applications: [] }, null, 2));
-  }
+  getDb();
 }
 
 async function loadStore() {
-  await ensureStore();
-  const text = await fs.readFile(DATA_FILE, "utf8");
-  return JSON.parse(text);
+  const user = ensureLocalUser();
+  return { applications: listApplications(getDb(), user.id) };
 }
 
-async function saveStore(store) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmp = `${DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2));
-  await fs.rename(tmp, DATA_FILE);
+function getDb() {
+  if (!db) db = openDatabase();
+  return db;
 }
 
-function normalizeApplication(input, existing = {}) {
-  const now = new Date().toISOString();
-  const workMode = ["remote", "hybrid", "onsite"].includes(input.workMode) ? input.workMode : "remote";
-  const status = ["applied", "interviewing", "offer", "rejected", "withdrawn"].includes(input.status)
-    ? input.status
-    : "applied";
-
-  return {
-    id: existing.id || crypto.randomUUID(),
-    dateApplied: String(input.dateApplied || existing.dateApplied || new Date().toISOString().slice(0, 10)),
-    source: String(input.source || existing.source || ""),
-    jobLink: String(input.jobLink || existing.jobLink || ""),
-    sourceUrls: normalizeSourceUrls(input, existing),
-    company: String(input.company || existing.company || "").trim(),
-    companySite: String(input.companySite || existing.companySite || ""),
-    role: String(input.role || existing.role || "").trim(),
-    salary: String(input.salary || existing.salary || ""),
-    workMode,
-    officeFrequency: String(input.officeFrequency || existing.officeFrequency || ""),
-    jobDescription: String(input.jobDescription || existing.jobDescription || ""),
-    resumeUsed: String(input.resumeUsed || existing.resumeUsed || ""),
-    coverLetterSubmitted: Boolean(input.coverLetterSubmitted ?? existing.coverLetterSubmitted ?? false),
-    coverLetterNotes: String(input.coverLetterNotes || existing.coverLetterNotes || ""),
-    status,
-    notes: String(input.notes || existing.notes || ""),
-    jobDetails: normalizeJobDetails(input.jobDetails ?? existing.jobDetails ?? {}),
-    createdAt: existing.createdAt || now,
-    updatedAt: now
-  };
+function setDatabase(nextDb) {
+  if (db && db !== nextDb) db.close();
+  db = nextDb;
 }
 
-function normalizeSourceUrls(input, existing = {}) {
-  const urls = [
-    existing.jobLink,
-    ...(Array.isArray(existing.sourceUrls) ? existing.sourceUrls : []),
-    input.jobLink,
-    ...(Array.isArray(input.sourceUrls) ? input.sourceUrls : []),
-    ...(Array.isArray(input.alternateJobLinks) ? input.alternateJobLinks : []),
-    ...(Array.isArray(input.sourceLinks) ? input.sourceLinks : [])
-  ];
-  if (typeof input.sourceUrls === "string") urls.push(...extractUrls(input.sourceUrls));
-  if (typeof input.alternateJobLinks === "string") urls.push(...extractUrls(input.alternateJobLinks));
-  if (typeof input.sourceLinks === "string") urls.push(...extractUrls(input.sourceLinks));
-  return uniqueUrls(urls);
-}
-
-function uniqueUrls(values) {
-  const seen = new Set();
-  const urls = [];
-  for (const value of values) {
-    const url = String(value || "").trim();
-    if (!url) continue;
-    const key = normalizeUrlForMatch(url);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    urls.push(url);
-  }
-  return urls;
-}
-
-function normalizeJobDetails(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [
-      key,
-      Array.isArray(item) ? item.map((entry) => String(entry)).filter(Boolean) : String(item || "")
-    ])
-  );
-}
-
-function normalizeUrlForMatch(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return "";
-  const linkedIn = raw.match(/linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d+)/i);
-  if (linkedIn) return `linkedin:jobs:${linkedIn[1]}`;
-  try {
-    const url = new URL(raw);
-    const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    const pathname = url.pathname.replace(/\/+$/, "");
-    return `${host}${pathname}`.toLowerCase();
-  } catch {
-    return raw.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
-  }
-}
-
-function extractUrls(value) {
-  return String(value || "").match(/https?:\/\/[^\s),;\]"']+/g) || [];
-}
-
-function applicationMatchUrls(app) {
-  const urls = [
-    app.jobLink,
-    ...(Array.isArray(app.sourceUrls) ? app.sourceUrls : []),
-    ...extractUrls(app.notes),
-    ...extractUrls(app.jobDescription)
-  ];
-  const details = app.jobDetails && typeof app.jobDetails === "object" ? app.jobDetails : {};
-  for (const value of Object.values(details)) {
-    if (Array.isArray(value)) {
-      value.forEach((item) => urls.push(...extractUrls(item)));
-    } else {
-      urls.push(...extractUrls(value));
-    }
-  }
-  return new Set(urls.map(normalizeUrlForMatch).filter(Boolean));
-}
-
-function findApplicationByUrls(applications, candidate) {
-  const candidateUrls = applicationMatchUrls(candidate);
-  if (!candidateUrls.size) return -1;
-  return applications.findIndex((app) => {
-    const existingUrls = applicationMatchUrls(app);
-    for (const url of candidateUrls) {
-      if (existingUrls.has(url)) return true;
-    }
-    return false;
+function ensureLocalUser() {
+  const username = process.env.LOCAL_USER_USERNAME || "robert";
+  return upsertUser(getDb(), {
+    issuer: LOCAL_AUTH_ISSUER,
+    subject: `agent-owner:${username}`,
+    email: "",
+    preferredUsername: username,
+    name: process.env.LOCAL_USER_NAME || "Robert"
   });
 }
 
-function validateApplication(app) {
-  const missing = [];
-  if (!app.dateApplied) missing.push("dateApplied");
-  if (!app.source) missing.push("source");
-  if (!app.jobLink) missing.push("jobLink");
-  if (!app.company) missing.push("company");
-  if (!app.role) missing.push("role");
-  if (missing.length) {
-    const err = new Error(`Missing required fields: ${missing.join(", ")}`);
-    err.status = 400;
+async function authContext(req) {
+  if (oidcConfigFromEnv().enabled) {
+    const claims = await verifyAccessToken(bearerToken(req));
+    const user = upsertUser(getDb(), claims);
+    return { method: "oidc", user, claims };
+  }
+
+  if (!getSession(req)) {
+    const err = new Error("Authentication required");
+    err.status = 401;
     throw err;
   }
+  return { method: "local-password", user: ensureLocalUser(), claims: {} };
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    email: user.email || "",
+    name: user.name || "",
+    preferredUsername: user.preferred_username || ""
+  };
 }
 
 async function fetchJobPreview(jobLink) {
@@ -303,11 +227,18 @@ function decodeHtml(value) {
 
 async function serveStatic(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
+  if (url.pathname === "/vendor/oidc-client-ts.js") {
+    return serveFile(res, path.join(NODE_MODULES_DIR, "oidc-client-ts", "dist", "browser", "oidc-client-ts.min.js"));
+  }
+
   const requested = url.pathname === "/" ? "/index.html" : url.pathname;
   const safePath = path.normalize(decodeURIComponent(requested)).replace(/^(\.\.[/\\])+/, "");
   const filePath = path.join(PUBLIC_DIR, safePath);
   if (!filePath.startsWith(PUBLIC_DIR)) return send(res, 403, "Forbidden");
+  return serveFile(res, filePath);
+}
 
+async function serveFile(res, filePath) {
   try {
     const body = await fs.readFile(filePath);
     const type = MIME_TYPES[path.extname(filePath)] || "application/octet-stream";
@@ -325,15 +256,31 @@ async function serveStatic(req, res) {
 
 async function handleApi(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
-  const authed = Boolean(getSession(req));
+  const oidc = publicOidcConfig();
 
   if (url.pathname === "/api/health") return send(res, 200, { ok: true });
 
+  if (url.pathname === "/api/config" && req.method === "GET") {
+    return send(res, 200, { auth: oidc });
+  }
+
   if (url.pathname === "/api/session" && req.method === "GET") {
-    return send(res, 200, { authenticated: authed, authConfigured: Boolean(APP_PASSWORD) });
+    const localAuthed = !oidc.enabled && Boolean(getSession(req));
+    return send(res, 200, {
+      authenticated: localAuthed,
+      authConfigured: oidc.enabled || Boolean(APP_PASSWORD),
+      authMode: oidc.enabled ? "oidc" : "password",
+      oidc
+    });
+  }
+
+  if (url.pathname === "/api/me" && req.method === "GET") {
+    const context = await authContext(req);
+    return send(res, 200, { authenticated: true, authMode: context.method, user: publicUser(context.user) });
   }
 
   if (url.pathname === "/api/login" && req.method === "POST") {
+    if (oidc.enabled) return send(res, 400, { error: "Use OIDC sign-in" });
     const body = await readJson(req);
     if (!APP_PASSWORD) {
       const err = new Error("Set APP_PASSWORD before using Jobadoodledoo.");
@@ -345,6 +292,7 @@ async function handleApi(req, res) {
       err.status = 401;
       throw err;
     }
+    ensureLocalUser();
     setSession(res);
     return send(res, 200, { ok: true });
   }
@@ -355,20 +303,19 @@ async function handleApi(req, res) {
   }
 
   if (url.pathname === "/api/agent/applications" && req.method === "POST") {
-    if (!hasAgentAuth(req)) return send(res, 401, { error: "Missing or invalid agent token" });
-    return createApplication(req, res, { upsert: true });
+    const context = await agentAuthContext(req);
+    return createApplication(req, res, context.user.id, { upsert: true });
   }
 
-  if (!authed) return send(res, 401, { error: "Authentication required" });
+  const context = await authContext(req);
 
   if (url.pathname === "/api/applications" && req.method === "GET") {
-    const store = await loadStore();
-    const applications = store.applications.sort((a, b) => b.dateApplied.localeCompare(a.dateApplied));
+    const applications = listApplications(getDb(), context.user.id);
     return send(res, 200, { applications });
   }
 
   if (url.pathname === "/api/applications" && req.method === "POST") {
-    return createApplication(req, res);
+    return createApplication(req, res, context.user.id);
   }
 
   if (url.pathname === "/api/preview" && req.method === "POST") {
@@ -381,46 +328,104 @@ async function handleApi(req, res) {
   const match = url.pathname.match(/^\/api\/applications\/([^/]+)$/);
   if (match && req.method === "PUT") {
     const body = await readJson(req);
-    const store = await loadStore();
-    const index = store.applications.findIndex((app) => app.id === match[1]);
-    if (index === -1) return send(res, 404, { error: "Application not found" });
-    const next = normalizeApplication(body, store.applications[index]);
-    validateApplication(next);
-    store.applications[index] = next;
-    await saveStore(store);
+    const next = updateApplication(getDb(), context.user.id, match[1], body);
+    if (!next) return send(res, 404, { error: "Application not found" });
     return send(res, 200, { application: next });
   }
 
   if (match && req.method === "DELETE") {
-    const store = await loadStore();
-    const before = store.applications.length;
-    store.applications = store.applications.filter((app) => app.id !== match[1]);
-    if (store.applications.length === before) return send(res, 404, { error: "Application not found" });
-    await saveStore(store);
+    const deleted = deleteApplication(getDb(), context.user.id, match[1]);
+    if (!deleted) return send(res, 404, { error: "Application not found" });
     return send(res, 200, { ok: true });
   }
 
   return send(res, 404, { error: "Not found" });
 }
 
-async function createApplication(req, res, options = {}) {
-  const body = await readJson(req);
-  const app = normalizeApplication(body);
-  validateApplication(app);
-  const store = await loadStore();
-  if (options.upsert) {
-    const index = findApplicationByUrls(store.applications, app);
-    if (index >= 0) {
-      const next = normalizeApplication(body, store.applications[index]);
-      validateApplication(next);
-      store.applications[index] = next;
-      await saveStore(store);
-      return send(res, 200, { application: next, upserted: true, created: false });
-    }
+async function agentAuthContext(req) {
+  if (hasAgentAuth(req)) return { method: "agent-token", user: ensureAgentOwner() };
+
+  if (oidcConfigFromEnv().enabled && bearerToken(req)) {
+    const claims = await verifyAccessToken(bearerToken(req));
+    if (!isAgentTokenAuthorized(claims.claims)) return sendUnauthorizedAgent();
+    const user = resolveAgentTargetUser(claims.claims);
+    return { method: "oidc-agent", user, claims };
   }
-  store.applications.push(app);
-  await saveStore(store);
-  return send(res, 201, { application: app, upserted: Boolean(options.upsert), created: true });
+
+  return sendUnauthorizedAgent();
+}
+
+function sendUnauthorizedAgent() {
+  const err = new Error("Missing or invalid agent token");
+  err.status = 401;
+  throw err;
+}
+
+function ensureAgentOwner() {
+  const username = process.env.AGENT_OWNER_USERNAME || process.env.LOCAL_USER_USERNAME || "robert";
+  const email = process.env.AGENT_OWNER_EMAIL || "";
+  const subject = process.env.AGENT_OWNER_SUB || `agent-owner:${username}`;
+  const existing =
+    (email && findUser(getDb(), { email })) ||
+    (username && findUser(getDb(), { username })) ||
+    (process.env.AGENT_OWNER_SUB && findUser(getDb(), { issuer: process.env.OIDC_ISSUER || LOCAL_AUTH_ISSUER, subject }));
+  if (existing) return existing;
+  return upsertUser(getDb(), {
+    issuer: process.env.OIDC_ISSUER || LOCAL_AUTH_ISSUER,
+    subject,
+    email,
+    preferredUsername: username,
+    name: username
+  });
+}
+
+function isAgentTokenAuthorized(claims) {
+  const roles = new Set([
+    ...claimArray(claims.roles),
+    ...claimArray(claims.groups),
+    ...claimArray(claims.realm_access?.roles),
+    ...Object.values(claims.resource_access || {}).flatMap((item) => claimArray(item.roles))
+  ]);
+  return roles.has("jobadoodledoo:agent") || roles.has("jobadoodledoo-agent") || claims.jobadoodledoo_agent === true;
+}
+
+function resolveAgentTargetUser(claims) {
+  const email = claims.jobadoodledoo_user_email || claims.target_user_email || "";
+  const username = claims.jobadoodledoo_username || claims.target_username || "";
+  const subject = claims.jobadoodledoo_user_sub || claims.target_user_sub || "";
+  const issuer = process.env.OIDC_ISSUER || claims.iss || "";
+
+  const user =
+    (subject && findUser(getDb(), { issuer, subject })) ||
+    (email && findUser(getDb(), { email })) ||
+    (username && findUser(getDb(), { username }));
+  if (user) return user;
+  if (!subject && !email && !username) {
+    const err = new Error("Agent token does not identify a target user");
+    err.status = 403;
+    throw err;
+  }
+  return upsertUser(getDb(), {
+    issuer,
+    subject: subject || `agent-target:${username || email}`,
+    email,
+    preferredUsername: username,
+    name: username || email
+  });
+}
+
+function claimArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+async function createApplication(req, res, userId, options = {}) {
+  const body = await readJson(req);
+  if (options.upsert) {
+    const result = upsertApplicationByUrls(getDb(), userId, body);
+    return send(res, result.created ? 201 : 200, result);
+  }
+  const app = createApplicationRecord(getDb(), userId, body);
+  return send(res, 201, { application: app, upserted: false, created: true });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -444,8 +449,12 @@ function start() {
         new Promise((resolve) => {
           server.listen(PORT, HOST, () => {
             console.log(`Jobadoodledoo listening on http://${HOST}:${PORT}`);
-            if (!APP_PASSWORD) console.warn("APP_PASSWORD is not set. Login will be disabled until configured.");
-            if (!process.env.SESSION_SECRET) console.warn("SESSION_SECRET is not set. Sessions reset on restart.");
+            if (!oidcConfigFromEnv().enabled && !APP_PASSWORD) {
+              console.warn("Neither OIDC nor APP_PASSWORD is configured. Login will be disabled until configured.");
+            }
+            if (!process.env.SESSION_SECRET && !oidcConfigFromEnv().enabled) {
+              console.warn("SESSION_SECRET is not set. Local password sessions reset on restart.");
+            }
             resolve(server);
           });
         })
@@ -466,5 +475,8 @@ module.exports = {
   loadStore,
   normalizeApplication,
   normalizeUrlForMatch,
-  findApplicationByUrls
+  validateApplication,
+  findApplicationByUrls,
+  getDb,
+  setDatabase
 };
