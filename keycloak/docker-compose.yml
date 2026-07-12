@@ -1,15 +1,15 @@
 version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
     container_name: keycloak_postgres
+    restart: unless-stopped
     volumes:
       - keycloak_postgres_data:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: keycloak
       POSTGRES_USER: keycloak
-      POSTGRES_PASSWORD: password123
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
       interval: 5s
@@ -17,25 +17,32 @@ services:
       retries: 5
 
   keycloak:
-    image: quay.io/keycloak/keycloak:latest
+    image: quay.io/keycloak/keycloak:26.0
     container_name: keycloak_server
-    command: start-dev
+    restart: unless-stopped
+    command: start
     environment:
-      # Initial Admin Credentials
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: adminpassword
-      
       # Database Configuration
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
-      KC_DB_PASSWORD: password123
-      
-      # HTTP settings for local testing
-      KC_HTTP_ENABLED: "true"
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+
+      # Admin bootstrap (Keycloak 26+)
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+
+      # No fixed hostname - accessed via LAN IP
       KC_HOSTNAME_STRICT: "false"
+
+      # TLS with self-signed cert
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/certs/kc.crt.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/certs/kc.key.pem
+      KC_HTTP_ENABLED: "false"
+    volumes:
+      - ./certs:/opt/keycloak/certs:ro
     ports:
-      - "8080:8080"
+      - "8443:8443"
     depends_on:
       postgres:
         condition: service_healthy
@@ -43,4 +50,3 @@ services:
 volumes:
   keycloak_postgres_data:
     driver: local
-

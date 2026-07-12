@@ -33,7 +33,7 @@ OIDC mode with local placeholder values:
 
 ```bash
 DATABASE_FILE="./data/jobadoodledoo.sqlite" \
-OIDC_ISSUER="http://localhost:8080/realms/jobadoodledoo" \
+OIDC_ISSUER="http://192.168.0.72:8081/realms/jobadoodledoo" \
 OIDC_CLIENT_ID="jobadoodledoo" \
 OIDC_AUDIENCE="jobadoodledoo" \
 OIDC_REDIRECT_URI="http://localhost:3000/" \
