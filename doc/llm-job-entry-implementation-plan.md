@@ -97,6 +97,14 @@ The web fetch and web search server tools are currently documented as beta.
 Their compatibility and billing behavior therefore must be proven by Phase 0,
 not assumed from the documentation.
 
+For development and the opt-in Phase 0/live checks, the local ignored `.env`
+contains `JOBADOODLEDOO_OPENROUTER_DEV_KEY`. The key has a $5 daily limit. Test
+scripts may read this variable, but must never print it, persist it in SQLite,
+copy it into fixtures, expose it to the browser, or run from the default
+`npm test`/CI path. This operator development key is not a fallback credential
+for product requests; the shipped feature always uses the current user's
+encrypted provider credential.
+
 ## 4. PRD issues, gaps, and required decisions
 
 The PRD is directionally sufficient but not implementation-complete. Resolve
@@ -867,11 +875,13 @@ Use three levels:
    response parsing, cost capture, and error mapping. They run on every CI build
    and spend nothing.
 2. **Opt-in live provider contract:** run only when
-   `OPENROUTER_TEST_API_KEY` and `LLM_TEST_JOB_URL` are explicitly set. Use a
-   limited test key and the cheapest curated model. Assert schema invariants,
-   provider request ID, nonnegative usage/cost, at least one source URL, and no
-   secret in logs/output. Do not assert exact prose or token counts. Document the
-   command and estimated maximum spend.
+   `LLM_LIVE_TEST=1`, `JOBADOODLEDOO_OPENROUTER_DEV_KEY`, and
+   `LLM_TEST_JOB_URL` are explicitly set. Use the $5-daily-limit development key
+   and the cheapest curated model. Assert schema invariants, provider request
+   ID, nonnegative usage/cost, at least one source URL, and no secret in
+   logs/output. Do not assert exact prose or token counts. The script must fail
+   closed without the opt-in flag, apply a stricter per-run maximum than the
+   key's daily cap, and document the command and estimated maximum spend.
 3. **Curated-model evaluation:** before release and whenever prompt/catalog
    changes, run the same approved URL/fixture corpus through all four curated
    models. Store ignored/private inputs under `data/` and commit only redacted
