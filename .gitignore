@@ -4,5 +4,7 @@ output/
 .env
 node_modules/
 npm-debug.log*
+jobadoodledoo.sqlite
+applications_latest.json
 
 .terraform
