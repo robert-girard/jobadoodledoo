@@ -1116,18 +1116,26 @@ provider at desktop/mobile sizes; manual entry is unchanged.
 
 - [x] **EVAL-01** Add opt-in live contract and curated-model evaluation scripts
   with ignored private input files.
-- [~] **EVAL-01A** Convert the user-approved applications_latest.json into a
+- [x] **EVAL-01A** Convert the user-approved applications_latest.json into a
   reviewed private labeled corpus; verify source facts and reserve a holdout
-  set before running factual-quality evaluation. A no-spend retrieval preflight
-  found four viable title/company candidates; see
-  `doc/llm-evaluation-corpus-preflight-2026-07-13.md`.
+  set before running factual-quality evaluation. Four live sources confirmed
+  their recorded company and role; three were approved for private evaluation
+  and one reserved as a holdout. See
+  `doc/llm-evaluation-corpus-preflight-2026-07-13.md` and
+  `doc/llm-evaluation-run-2026-07-13.md`.
 - [x] **BUD-01** Add and test the requested per-user run-cost budget (default
   $0.25), including clear user-facing semantics and a hard stop before any
   further repair request when the known reported cost reaches the budget.
-- [ ] **EVAL-02** Run every curated model against the approved corpus and compare
-  factual quality with the current external harness.
-- [ ] **EVAL-03** Tune prompt/limits/catalog until DEC-20 thresholds pass; record
+- [~] **EVAL-02** Run every curated model against the approved corpus and compare
+  factual quality with the current external harness. The 2026-07-13 baseline
+  ran all four models on the three private cases. Results are unstable and the
+  disabled models remain disabled; an external-harness comparison and a larger
+  factual corpus are still required.
+- [~] **EVAL-03** Tune prompt/limits/catalog until DEC-20 thresholds pass; record
   redacted scores, prompt version, and maximum observed cost.
+  The first latency control is implemented: per-user whole-run 60-second default
+  cutoff (5–120 seconds) plus throughput-preferred OpenRouter routing. Re-run
+  the reviewed corpus to measure the resulting timeout/success tradeoff.
 - [x] **DOC-01** Update README setup, APIs, user workflow, cost semantics, errors,
   backup, key loss/rotation, and live-test instructions.
 - [x] **DOC-02** Update `AGENTS.md`, Compose/env examples, and any data-model/API

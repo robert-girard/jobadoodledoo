@@ -72,6 +72,7 @@ test("run service is idempotent, creates one application, and preserves exact pr
     assert.equal(database.listApplications(db, user.id)[0].dateApplied, "2026-07-13");
     assert.equal(calls.length, 1);
     assert.match(calls[0].sourceContent, /VISIBLE TEXT/);
+    assert.equal(calls[0].limits.timeoutMs <= 60_000 && calls[0].limits.timeoutMs > 59_900, true);
     assert.deepEqual(database.listLlmCosts(db, user.id), [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, lastUsedAt: run.createdAt }]);
   });
 });
@@ -96,6 +97,22 @@ test("invalid provider output records a failed run and creates no application", 
     assert.equal(run.status, "failed");
     assert.equal(run.errorCode, "OUTPUT_INVALID");
     assert.equal(run.costAmountNanos, 200000000);
+    assert.equal(database.listApplications(db, user.id).length, 0);
+  });
+});
+
+test("whole-run duration limit aborts before extraction and creates no application", async () => {
+  await withService(async ({ db, user }) => {
+    const service = createRunService({
+      database: { ...database, db }, env, pageFetcher, schedule: () => {},
+      setTimer: (callback) => { callback(); return 1; }, clearTimer: () => {},
+      provider: { extractJob: async () => assert.fail("must not extract after the run deadline") }
+    });
+    const result = service.enqueue({ userId: user.id, jobLink: "https://jobs.example.test/deadline", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "12121212-1212-4121-8121-121212121212" });
+    await service.processOne();
+    const run = database.getLlmRun(db, user.id, result.run.id);
+    assert.equal(run.status, "failed");
+    assert.equal(run.errorCode, "RUN_TIMEOUT");
     assert.equal(database.listApplications(db, user.id).length, 0);
   });
 });

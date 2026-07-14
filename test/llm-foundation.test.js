@@ -42,11 +42,12 @@ test("catalog retains requested families and enables only v2-verified structured
 });
 
 test("settings validates catalog membership and reports deterministic setup gaps", () => {
-  const selected = { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash", maxRunCostUsd: "0.25" };
+  const selected = { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash", maxRunCostUsd: "0.25", maxRunDurationSeconds: 60 };
   assert.deepEqual(validateSettings(selected), selected);
   assert.throws(() => validateSettings({ ...selected, activeModel: "untrusted/model" }), /does not belong/);
   assert.throws(() => validateSettings({ ...selected, activeProvider: "openai" }), /unavailable provider/);
   assert.throws(() => validateSettings({ ...selected, maxRunCostUsd: "0" }), /cost budget/);
+  assert.throws(() => validateSettings({ ...selected, maxRunDurationSeconds: 4 }), /Run duration/);
 
   const missing = availability({ enabled: false, activeProvider: "", activeModel: "" }, null, false);
   assert.deepEqual(missing.reasons.map((item) => item.code), [
@@ -123,6 +124,7 @@ test("OpenRouter extraction sends bounded server tools and captures exact return
     }
   });
   assert.equal(request.provider.require_parameters, true);
+  assert.equal(request.provider.sort, "throughput");
   assert.deepEqual(request.tools[0].parameters, { max_uses: 2, max_content_tokens: 20000, allowed_domains: ["jobs.example.test"] });
   assert.equal(request.tools[1].parameters.max_uses, 2);
   assert.deepEqual(result.usage, { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: "0.00125", raw: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150, cost: 0.00125 } });

@@ -121,6 +121,9 @@ app does not estimate OpenRouter costs. Each user has a maximum accepted
 per-run cost, defaulting to $0.25. It prevents a validation repair after known
 reported cost reaches the budget and rejects a completed run above the budget;
 an OpenRouter API-key credit limit remains the hard provider-spend backstop.
+Each user can also set a whole-run time limit, defaulting to 60 seconds. It
+covers credential validation, source retrieval, extraction, and any repair; a
+timed-out run creates no application.
 
 Authenticated LLM endpoints are:
 

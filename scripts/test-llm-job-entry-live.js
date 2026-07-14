@@ -23,14 +23,26 @@ async function main() {
 }
 
 async function runLiveExtraction({ apiKey, jobLink, modelId }) {
-  const page = await fetchPublicJobPage(jobLink);
-  const result = await extractJob({
-    apiKey, modelId, prompt: { system: systemPrompt(), user: userPrompt({ jobLink }) }, schema: extractionJsonSchema(),
-    limits: { jobLink, maxCompletionTokens: 2_000, timeoutMs: 60_000 }, sourceContent: page.content
-  });
-  const validation = validateExtraction(result.payload, jobLink);
-  return { result, validation };
+  const startedAt = performance.now();
+  let fetchedAt = null;
+  try {
+    const page = await fetchPublicJobPage(jobLink);
+    fetchedAt = performance.now();
+    const result = await extractJob({
+      apiKey, modelId, prompt: { system: systemPrompt(), user: userPrompt({ jobLink }) }, schema: extractionJsonSchema(),
+      limits: { jobLink, maxCompletionTokens: 2_000, timeoutMs: 60_000 }, sourceContent: page.content
+    });
+    const finishedAt = performance.now();
+    const validation = validateExtraction(result.payload, jobLink);
+    return { result, validation, timings: { acquisitionMs: rounded(fetchedAt - startedAt), providerMs: rounded(finishedAt - fetchedAt), totalMs: rounded(finishedAt - startedAt) } };
+  } catch (error) {
+    const finishedAt = performance.now();
+    error.timings = { acquisitionMs: fetchedAt === null ? null : rounded(fetchedAt - startedAt), providerMs: fetchedAt === null ? null : rounded(finishedAt - fetchedAt), totalMs: rounded(finishedAt - startedAt) };
+    throw error;
+  }
 }
+
+function rounded(value) { return Math.round(value); }
 
 function fail(message) { console.error(message); process.exitCode = 1; }
 if (require.main === module) main().catch((error) => fail(error.code ? `${error.code}: ${error.message}` : error.message));

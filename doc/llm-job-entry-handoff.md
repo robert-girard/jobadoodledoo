@@ -77,6 +77,7 @@ disabled in v1.
 | LLM_CREDENTIAL_ENCRYPTION_KEY | Required for credentials; canonical base64 of exactly 32 bytes. |
 | LLM_JOB_ENTRY_CONCURRENCY | Optional worker concurrency; default 1, capped at 8. |
 | Per-user max run cost | Settings field, not an environment variable; defaults to USD 0.25. Stops repair when known reported cost reaches it and rejects a completed run above it. An OpenRouter key limit is the hard pre-spend cap. |
+| Per-user max run duration | Settings field, not an environment variable; defaults to 60 seconds (allowed range 5–120). It is a whole-run ceiling, including credential validation, fetch, extraction, and repair. |
 | DATABASE_FILE, DATA_DIR | SQLite/data location. |
 | APP_PASSWORD, SESSION_SECRET | Fallback browser authentication. |
 | OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE, OIDC_REDIRECT_URI, OIDC_POST_LOGOUT_REDIRECT_URI | Keycloak/OIDC authentication. |
@@ -96,7 +97,7 @@ or be committed.
 | Redirects | 3 maximum; every hop is public-address checked |
 | Fetch | 12 seconds; HTML/JSON only; 1.5 MB decompressed maximum |
 | Source content | Title, metadata, JSON-LD, visible text; 80,000 characters maximum |
-| Provider request | 90-second default timeout, temperature 0, 4,000 completion tokens |
+| Provider request | Remaining whole-run time (60 seconds by default), temperature 0, 4,000 completion tokens; OpenRouter routing prefers throughput |
 | Repair | One additional extraction request maximum |
 | Output | Strings: 8,000 chars; arrays: 40 items and 2,000 chars/item |
 
@@ -133,7 +134,12 @@ and the approved private corpus across every enabled model. Record quality,
 latency, cost, failures, and catalog decisions.
 
 Current evidence includes unit/integration coverage, five Playwright flows, a
-Docker build, live structured-output checks for the enabled DeepSeek model, and a
-temporary-instance HTTP-to-worker confirmation. It is not release sign-off.
+Docker build, live structured-output checks for the enabled DeepSeek model, a
+four-model private evaluation baseline, and a temporary-instance HTTP-to-worker
+confirmation. It is not release sign-off.
+
+The latest instrumented matrix is summarized in
+`doc/llm-evaluation-run-2026-07-13.md`; its private JSON and HTML report are
+generated under ignored `output/` with `npm run report:llm:benchmark`.
 Complete SPIKE-03/04, EVAL-02/03, and REL-02/03 in
 [the implementation plan](./llm-job-entry-implementation-plan.md) before release.

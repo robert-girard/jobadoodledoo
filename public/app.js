@@ -182,6 +182,7 @@ function renderLlmSettings() {
   $("llmEnabled").checked = settings.enabled;
   $("llmProvider").value = settings.activeProvider;
   $("llmMaxRunCostUsd").value = settings.maxRunCostUsd;
+  $("llmMaxRunDurationSeconds").value = settings.maxRunDurationSeconds;
   const openrouter = settings.providers.find((provider) => provider.id === "openrouter");
   $("llmModel").innerHTML = `<option value="">Select model</option>${(openrouter?.models || []).map((model) => `<option value="${escapeAttribute(model.id)}" ${model.id === settings.activeModel ? "selected" : ""} ${model.available ? "" : "disabled"}>${escapeHtml(model.label)}</option>`).join("")}`;
   $("openrouterCredentialStatus").textContent = openrouter?.configured ? `Configured (ending ${openrouter.keyHint || "unknown"}); ${openrouter.validationStatus}.` : "No key configured.";
@@ -584,7 +585,7 @@ function formatDateTime(value) {
 async function saveLlmSettings() {
   $("llmSettingsMessage").textContent = "Saving settings...";
   try {
-    state.llmSettings = await api("/api/llm/settings", { method: "PUT", body: JSON.stringify({ enabled: $("llmEnabled").checked, activeProvider: $("llmProvider").value, activeModel: $("llmModel").value, maxRunCostUsd: $("llmMaxRunCostUsd").value }) });
+    state.llmSettings = await api("/api/llm/settings", { method: "PUT", body: JSON.stringify({ enabled: $("llmEnabled").checked, activeProvider: $("llmProvider").value, activeModel: $("llmModel").value, maxRunCostUsd: $("llmMaxRunCostUsd").value, maxRunDurationSeconds: $("llmMaxRunDurationSeconds").value }) });
     renderLlmSettings();
     renderLlmAvailability();
     $("llmSettingsMessage").textContent = "Settings saved.";
