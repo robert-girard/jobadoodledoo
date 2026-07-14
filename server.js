@@ -9,15 +9,26 @@ const {
   verifyAccessToken
 } = require("./lib/auth");
 const {
-  createApplication: createApplicationRecord,
+  deleteProviderCredential,
   deleteApplication,
   findUser,
+  getLlmGenerationForApplication,
+  getLlmRun,
   listApplications,
+  listLlmCosts,
+  getProviderCredential,
   openDatabase,
-  updateApplication,
-  upsertApplicationByUrls,
+  saveProviderCredential,
+  getUserSettings,
+  updateUserSettings,
   upsertUser
 } = require("./lib/database");
+const { createApplicationForUser, updateApplicationForUser } = require("./lib/application-service");
+const databaseRepository = require("./lib/database");
+const { encryptionKeyFromEnv, encryptCredential, keyHint } = require("./lib/llm/credential-crypto");
+const { publicSettings, validateSettings } = require("./lib/llm/settings-service");
+const { validateCredential } = require("./lib/llm/providers/openrouter");
+const { createRunService, nanosToDecimal } = require("./lib/llm/run-service");
 const {
   findApplicationByUrls,
   normalizeApplication,
@@ -39,6 +50,8 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const NODE_MODULES_DIR = path.join(__dirname, "node_modules");
 const sessions = new Map();
 let db;
+let llmRunService;
+let openRouterCredentialValidator = validateCredential;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -122,9 +135,18 @@ function send(res, status, body, headers = {}) {
   res.end(payload);
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = 64 * 1024) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      const err = new Error("JSON body is too large");
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
   if (!chunks.length) return {};
   const text = Buffer.concat(chunks).toString("utf8");
   try {
@@ -138,6 +160,7 @@ async function readJson(req) {
 
 async function ensureStore() {
   getDb();
+  getLlmRunService();
 }
 
 async function loadStore() {
@@ -153,6 +176,23 @@ function getDb() {
 function setDatabase(nextDb) {
   if (db && db !== nextDb) db.close();
   db = nextDb;
+  llmRunService = null;
+}
+
+function getLlmRunService() {
+  if (!llmRunService) {
+    llmRunService = createRunService({ database: { ...databaseRepository, db: getDb() }, runLogger: (event) => console.info(JSON.stringify(event)) });
+    llmRunService.recover();
+  }
+  return llmRunService;
+}
+
+function setLlmRunService(nextService) {
+  llmRunService = nextService;
+}
+
+function setOpenRouterCredentialValidator(nextValidator) {
+  openRouterCredentialValidator = nextValidator || validateCredential;
 }
 
 function ensureLocalUser() {
@@ -188,41 +228,6 @@ function publicUser(user) {
     name: user.name || "",
     preferredUsername: user.preferred_username || ""
   };
-}
-
-async function fetchJobPreview(jobLink) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
-  try {
-    const response = await fetch(jobLink, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Jobadoodledoo/0.1 (+private job tracker)"
-      }
-    });
-    const html = await response.text();
-    const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";
-    const description =
-      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["'][^>]*>/i)?.[1] ||
-      html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["'][^>]*>/i)?.[1] ||
-      "";
-    return {
-      title: decodeHtml(title).replace(/\s+/g, " ").trim(),
-      description: decodeHtml(description).replace(/\s+/g, " ").trim(),
-      finalUrl: response.url
-    };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function decodeHtml(value) {
-  return String(value)
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
 }
 
 async function serveStatic(req, res) {
@@ -304,31 +309,78 @@ async function handleApi(req, res) {
 
   if (url.pathname === "/api/agent/applications" && req.method === "POST") {
     const context = await agentAuthContext(req);
-    return createApplication(req, res, context.user.id, { upsert: true });
+    return handleCreateApplication(req, res, context.user.id, { upsert: true });
   }
 
   const context = await authContext(req);
 
+  if (url.pathname === "/api/llm/settings" && req.method === "GET") {
+    return send(res, 200, getLlmSettingsResponse(context.user.id));
+  }
+
+  if (url.pathname === "/api/llm/settings" && req.method === "PUT") {
+    const settings = validateSettings(await readJson(req));
+    updateUserSettings(getDb(), context.user.id, { llm: settings });
+    return send(res, 200, getLlmSettingsResponse(context.user.id));
+  }
+
+  if (url.pathname === "/api/llm/providers/openrouter/credential" && req.method === "PUT") {
+    const body = await readJson(req);
+    const apiKey = String(body.apiKey || "").trim();
+    if (!apiKey) return send(res, 400, { error: "apiKey is required" });
+    const key = encryptionKeyFromEnv();
+    if (!key) return send(res, 503, { error: "LLM credential encryption is not configured by this server." });
+    const validation = await openRouterCredentialValidator({ apiKey });
+    saveProviderCredential(getDb(), context.user.id, "openrouter", {
+      encrypted_api_key: encryptCredential(apiKey, { userId: context.user.id, provider: "openrouter", key }),
+      key_hint: keyHint(apiKey),
+      validation_status: validation.status,
+      validated_at: validation.validatedAt
+    });
+    return send(res, 200, getLlmSettingsResponse(context.user.id));
+  }
+
+  if (url.pathname === "/api/llm/providers/openrouter/credential" && req.method === "DELETE") {
+    deleteProviderCredential(getDb(), context.user.id, "openrouter");
+    const settings = getUserSettings(getDb(), context.user.id);
+    if (settings.llm?.activeProvider === "openrouter") updateUserSettings(getDb(), context.user.id, { llm: { activeProvider: "", activeModel: "" } });
+    return send(res, 204, "");
+  }
+
   if (url.pathname === "/api/applications" && req.method === "GET") {
-    const applications = listApplications(getDb(), context.user.id);
+    const applications = listApplications(getDb(), context.user.id).map((application) => ({
+      ...application,
+      llmGeneration: getLlmGenerationForApplication(getDb(), context.user.id, application.id)
+    }));
     return send(res, 200, { applications });
   }
 
-  if (url.pathname === "/api/applications" && req.method === "POST") {
-    return createApplication(req, res, context.user.id);
+  if (url.pathname === "/api/llm/job-entry-runs" && req.method === "POST") {
+    const body = await readJson(req);
+    const result = getLlmRunService().enqueue({ userId: context.user.id, ...body });
+    return send(res, result.run.status === "duplicate" ? 200 : result.created ? 202 : 200, { run: publicRun(context.user.id, result.run) });
   }
 
-  if (url.pathname === "/api/preview" && req.method === "POST") {
-    const body = await readJson(req);
-    if (!body.jobLink) return send(res, 400, { error: "jobLink is required" });
-    const preview = await fetchJobPreview(body.jobLink);
-    return send(res, 200, preview);
+  const runMatch = url.pathname.match(/^\/api\/llm\/job-entry-runs\/([^/]+)$/);
+  if (runMatch && req.method === "GET") {
+    const run = getLlmRun(getDb(), context.user.id, runMatch[1]);
+    if (!run) return send(res, 404, { error: "Run not found" });
+    return send(res, 200, { run: publicRun(context.user.id, run) });
+  }
+
+  if (url.pathname === "/api/llm/costs" && req.method === "GET") {
+    const groups = listLlmCosts(getDb(), context.user.id).map((group) => ({ ...group, cost: { amount: nanosToDecimal(group.costAmountNanos), unit: group.unit } }));
+    return send(res, 200, { groups });
+  }
+
+  if (url.pathname === "/api/applications" && req.method === "POST") {
+    return handleCreateApplication(req, res, context.user.id);
   }
 
   const match = url.pathname.match(/^\/api\/applications\/([^/]+)$/);
   if (match && req.method === "PUT") {
     const body = await readJson(req);
-    const next = updateApplication(getDb(), context.user.id, match[1], body);
+    const next = updateApplicationForUser(getDb(), context.user.id, match[1], body);
     if (!next) return send(res, 404, { error: "Application not found" });
     return send(res, 200, { application: next });
   }
@@ -340,6 +392,30 @@ async function handleApi(req, res) {
   }
 
   return send(res, 404, { error: "Not found" });
+}
+
+function getLlmSettingsResponse(userId) {
+  let encryptionAvailable = false;
+  try {
+    encryptionAvailable = Boolean(encryptionKeyFromEnv());
+  } catch {
+    encryptionAvailable = false;
+  }
+  return publicSettings(getUserSettings(getDb(), userId), getProviderCredential(getDb(), userId, "openrouter"), encryptionAvailable);
+}
+
+function publicRun(userId, run) {
+  const application = run.applicationId ? getApplicationForRun(userId, run.applicationId) : null;
+  return {
+    id: run.id, status: run.status, statusUrl: `/api/llm/job-entry-runs/${run.id}`, provider: run.provider, model: run.model,
+    promptVersion: run.promptVersion, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
+    application, cost: { amount: nanosToDecimal(run.costAmountNanos), unit: run.costUnit }, promptTokens: run.promptTokens,
+    completionTokens: run.completionTokens, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt
+  };
+}
+
+function getApplicationForRun(userId, applicationId) {
+  return listApplications(getDb(), userId).find((application) => application.id === applicationId) || null;
 }
 
 async function agentAuthContext(req) {
@@ -418,14 +494,10 @@ function claimArray(value) {
   return Array.isArray(value) ? value : [];
 }
 
-async function createApplication(req, res, userId, options = {}) {
+async function handleCreateApplication(req, res, userId, options = {}) {
   const body = await readJson(req);
-  if (options.upsert) {
-    const result = upsertApplicationByUrls(getDb(), userId, body);
-    return send(res, result.created ? 201 : 200, result);
-  }
-  const app = createApplicationRecord(getDb(), userId, body);
-  return send(res, 201, { application: app, upserted: false, created: true });
+  const result = createApplicationForUser(getDb(), userId, body, options);
+  return send(res, result.created ? 201 : 200, result);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -478,5 +550,7 @@ module.exports = {
   validateApplication,
   findApplicationByUrls,
   getDb,
-  setDatabase
+  setDatabase,
+  setLlmRunService,
+  setOpenRouterCredentialValidator
 };

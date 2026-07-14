@@ -1,0 +1,26 @@
+{
+  "source": "Example Careers",
+  "jobLink": "https://jobs.example.test/platform-engineer",
+  "sourceUrls": ["https://jobs.example.test/platform-engineer"],
+  "company": "Example Co",
+  "companySite": "https://example.test",
+  "role": "Platform Engineer",
+  "salary": "",
+  "workMode": "unknown",
+  "officeFrequency": "",
+  "jobDescription": "Build reliable internal systems.",
+  "notes": "",
+  "warnings": [],
+  "jobDetails": {
+    "summary": ["This platform engineering role supports Example Co's internal systems.", "The position owns reliable delivery and production operations."],
+    "responsibilities": ["Build reliable internal systems."],
+    "requiredQualifications": [],
+    "preferredQualifications": [],
+    "educationExperience": [],
+    "benefits": [],
+    "compensation": [],
+    "workMode": [],
+    "hiringNotes": [],
+    "sourceNotes": ["Source: jobs.example.test/platform-engineer"]
+  }
+}

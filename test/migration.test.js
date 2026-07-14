@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const Database = require("better-sqlite3");
 
 const { findUser, listApplications, openDatabase } = require("../lib/database");
 const { runMigration } = require("../scripts/migrate-json-to-sqlite");
@@ -88,6 +89,35 @@ test("JSON migration can be run repeatedly without duplicating URL-matched appli
     try {
       const user = findUser(db, { username: "robert" });
       assert.equal(listApplications(db, user.id).length, 1);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test("opening a migration-1 database preserves legacy applications and applies additive LLM migrations", async () => {
+  await withFiles(async ({ databaseFile }) => {
+    const legacy = new Database(databaseFile);
+    legacy.exec(`
+      CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+      INSERT INTO schema_migrations VALUES (1, 'initial_accounts_schema', '2026-01-01T00:00:00.000Z');
+      CREATE TABLE users (id TEXT PRIMARY KEY, oidc_issuer TEXT NOT NULL, oidc_subject TEXT NOT NULL, email TEXT, name TEXT, preferred_username TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (oidc_issuer, oidc_subject));
+      CREATE TABLE applications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, date_applied TEXT NOT NULL, source TEXT NOT NULL, job_link TEXT NOT NULL, source_urls_json TEXT NOT NULL DEFAULT '[]', company TEXT NOT NULL, company_site TEXT NOT NULL DEFAULT '', role TEXT NOT NULL, salary TEXT NOT NULL DEFAULT '', work_mode TEXT NOT NULL, office_frequency TEXT NOT NULL DEFAULT '', job_description TEXT NOT NULL DEFAULT '', resume_used TEXT NOT NULL DEFAULT '', cover_letter_submitted INTEGER NOT NULL DEFAULT 0, cover_letter_notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', job_details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE application_urls (id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, normalized_url TEXT NOT NULL, original_url TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (user_id, normalized_url));
+      CREATE TABLE user_settings (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, settings_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    `);
+    const now = "2026-01-01T00:00:00.000Z";
+    legacy.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run("legacy-user", "issuer", "subject", "legacy@example.test", "Legacy", "legacy", now, now);
+    legacy.prepare("INSERT INTO applications VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run("legacy-app", "legacy-user", "2026-01-01", "LinkedIn", "https://www.linkedin.com/jobs/view/123/", "[\"https://www.linkedin.com/jobs/view/123/\"]", "Legacy Co", "", "Legacy Engineer", "", "unknown", "", "", "", 0, "", "applied", "", "{}", now, now);
+    legacy.close();
+
+    const db = openDatabase(databaseFile);
+    try {
+      assert.deepEqual(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version), [1, 2, 3]);
+      const user = findUser(db, { issuer: "issuer", subject: "subject" });
+      assert.equal(listApplications(db, user.id)[0].company, "Legacy Co");
+      assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'llm_job_entry_runs'").get().name, "llm_job_entry_runs");
+      assert.equal(db.prepare("PRAGMA table_info(llm_job_entry_runs)").all().some((column) => column.name === "date_applied"), true);
     } finally {
       db.close();
     }

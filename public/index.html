@@ -38,6 +38,10 @@
           <div><span id="activeCount">0</span><small>Active</small></div>
           <div><span id="interviewCount">0</span><small>Interviews</small></div>
         </nav>
+        <nav class="view-nav" aria-label="Main navigation">
+          <button type="button" class="secondary active" id="applicationsViewButton" aria-current="page">Applications</button>
+          <button type="button" class="secondary" id="settingsViewButton">Settings</button>
+        </nav>
         <button id="logoutButton" class="secondary">Sign out</button>
       </aside>
 
@@ -58,8 +62,12 @@
           </button>
 
           <div id="quickAddBody" class="quick-add-body" hidden>
+            <div class="entry-tabs" role="tablist" aria-label="Entry type">
+              <button type="button" id="manualTab" role="tab" aria-selected="true" aria-controls="manualPanel">Manual entry</button>
+              <button type="button" id="urlTab" role="tab" aria-selected="false" aria-controls="urlPanel" class="secondary">Add via URL</button>
+            </div>
+            <div id="manualPanel" role="tabpanel" aria-labelledby="manualTab">
             <div class="form-actions">
-              <button type="button" id="previewButton" class="secondary">Fetch title</button>
               <button type="button" id="resetButton" class="secondary">Clear</button>
               <button type="submit">Save</button>
             </div>
@@ -78,6 +86,7 @@
                   <option value="remote">Remote</option>
                   <option value="hybrid">Hybrid</option>
                   <option value="onsite">On-site</option>
+                  <option value="unknown">Unknown</option>
                 </select>
               </label>
               <label>Office frequency<input id="officeFrequency" placeholder="2 days / week" /></label>
@@ -104,6 +113,19 @@
               <option value="LinkedIn"></option>
             </datalist>
             <p id="formMessage" class="status-message" role="status"></p>
+            </div>
+            <div id="urlPanel" role="tabpanel" aria-labelledby="urlTab" hidden>
+              <div id="llmAvailability" class="availability-panel" role="status"></div>
+              <div id="urlEntryForm" class="grid url-entry-form">
+                <label class="wide">Job URL<input id="llmJobLink" type="url" placeholder="https://..." /></label>
+                <label>Date applied<input id="llmDateApplied" type="date" /></label>
+                <label>Status
+                  <select id="llmStatus"><option value="applied">Applied</option><option value="interviewing">Interviewing</option><option value="offer">Offer</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select>
+                </label>
+                <div class="form-actions wide"><button id="urlSubmitButton" type="button">Create from URL</button></div>
+              </div>
+              <p id="urlEntryMessage" class="status-message" role="status" tabindex="-1"></p>
+            </div>
           </div>
         </form>
 
@@ -115,6 +137,7 @@
               <option value="remote">Remote</option>
               <option value="hybrid">Hybrid</option>
               <option value="onsite">On-site</option>
+              <option value="unknown">Unknown</option>
             </select>
             <select id="statusFilter">
               <option value="">Any status</option>
@@ -134,6 +157,28 @@
           </div>
           <div id="applicationList" class="application-list"></div>
           <p id="emptyState" class="empty-state">No applications match the current view.</p>
+        </section>
+        <section id="settingsView" class="settings-section" hidden aria-labelledby="settingsTitle">
+          <h2 id="settingsTitle">LLM-assisted entry</h2>
+          <p class="status-message">Settings are private to your account. Your API key is encrypted on this server and never returned to the browser.</p>
+          <div class="settings-card">
+            <label class="toggle-label"><input id="llmEnabled" type="checkbox" /> Enable LLM-assisted entry</label>
+            <label>Active provider
+              <select id="llmProvider"><option value="">Select provider</option><option value="openrouter">OpenRouter</option></select>
+            </label>
+            <label>OpenRouter model<select id="llmModel"></select></label>
+            <button id="saveLlmSettings" type="button">Save settings</button>
+            <p id="llmSettingsMessage" class="status-message" role="status"></p>
+          </div>
+          <div class="settings-card">
+            <h3>OpenRouter API key</h3>
+            <p id="openrouterCredentialStatus" class="status-message"></p>
+            <label>New or replacement key<input id="openrouterKey" type="password" autocomplete="new-password" /></label>
+            <div class="form-actions"><button id="saveOpenrouterKey" type="button">Save and validate key</button><button id="removeOpenrouterKey" type="button" class="secondary">Remove key</button></div>
+          </div>
+          <fieldset class="settings-card coming-soon" disabled><legend>Anthropic — coming later</legend><input type="password" aria-label="Anthropic API key unavailable" /></fieldset>
+          <fieldset class="settings-card coming-soon" disabled><legend>OpenAI — coming later</legend><input type="password" aria-label="OpenAI API key unavailable" /></fieldset>
+          <section class="settings-card"><h3>LLM cost totals</h3><div id="llmCosts" class="cost-list">No recorded LLM costs.</div></section>
         </section>
       </section>
     </main>

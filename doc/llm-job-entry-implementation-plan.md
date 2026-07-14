@@ -19,12 +19,12 @@ they describe. Do not mark a phase complete until its listed exit criteria pass.
 
 | Field | Value |
 | --- | --- |
-| Current phase | Phase 0: decisions and provider spike |
-| Implementation owner | Unassigned |
-| Branch/PR | Not started |
-| Last completed task | PLAN-01 |
-| Current blockers | Product and security decisions in section 4 |
-| Next task | DEC-01 through SPIKE-04 |
+| Current phase | Phase 5: live LLM verification, docs, and release |
+| Implementation owner | Codex |
+| Branch/PR | Working tree (not yet committed) |
+| Last completed task | DOC-03 feature implementation and tuning handoff report |
+| Current blockers | Curated factual-quality evaluation, provider billing/latency evidence, and staging/soak evidence; OpenRouter server tools were unreliable in the credentialed spike, so v1 uses the bounded application-owned fetch fallback |
+| Next task | Complete SPIKE-03/04 evidence, assemble and run the labeled evaluation corpus, then stage and soak |
 
 ### Checklist convention
 
@@ -986,57 +986,62 @@ key rotation, cancellation, draft review, and provider additions.
 
 - [x] **PLAN-01** Review the PRD, current schema/API/UI, external harness skills,
   ingestion notes, and tests; publish this plan.
-- [ ] **DEC-01** Approve exact OpenRouter model IDs and catalog maintenance
+- [x] **DEC-01** Approve exact OpenRouter model IDs and catalog maintenance
   policy for Kimi, GLM, DeepSeek, and MiniMax.
-- [ ] **DEC-02** Approve provider-hosted server fetch/search as v1 strategy and
-  the application-owned safe-fetch fallback.
-- [ ] **DEC-03** Approve encryption-key provisioning, loss, backup, and rotation
+- [x] **DEC-02** Record the provider-hosted server-tool spike failure and select
+  the documented bounded application-owned fetch fallback for v1.
+- [x] **DEC-03** Approve encryption-key provisioning, loss, backup, and rotation
   behavior.
-- [ ] **DEC-04** Confirm the master toggle is per user, not instance-global.
-- [ ] **DEC-05** Confirm API-key validation semantics.
-- [ ] **DEC-06** Approve persisted asynchronous runs and polling.
-- [ ] **DEC-07** Confirm immediate create rather than draft/review.
-- [ ] **DEC-08** Confirm no-spend/no-overwrite duplicate behavior.
-- [ ] **DEC-09** Confirm date/status inputs and defaults.
-- [ ] **DEC-10** Approve `unknown` work mode or choose the required-user-input
+- [x] **DEC-04** Confirm the master toggle is per user, not instance-global.
+- [x] **DEC-05** Confirm API-key validation semantics.
+- [x] **DEC-06** Approve persisted asynchronous runs and polling.
+- [x] **DEC-07** Confirm immediate create rather than draft/review.
+- [x] **DEC-08** Confirm no-spend/no-overwrite duplicate behavior.
+- [x] **DEC-09** Confirm date/status inputs and defaults.
+- [x] **DEC-10** Approve `unknown` work mode or choose the required-user-input
   alternative.
-- [ ] **DEC-11** Confirm cost unit, precision, and failed-attempt aggregation.
-- [ ] **DEC-12** Approve default budgets/tool/token/time limits.
-- [ ] **DEC-13** Approve the strict extraction/output contract and quality gate.
-- [ ] **DEC-14** Decide whether the current preview API is hardened or retired.
-- [ ] **DEC-15** Approve idempotency, restart recovery, and retry semantics.
-- [ ] **DEC-16** Confirm Settings remains a view in the static SPA.
-- [ ] **DEC-17** Approve credential masking, replacement, and removal behavior.
-- [ ] **DEC-18** Approve prompt/page/output/error retention policy.
-- [ ] **DEC-19** Approve model deprecation and safe provider-error behavior.
-- [ ] **DEC-20** Approve the evaluation corpus and release quality threshold.
-- [ ] **SPIKE-01** Query current OpenRouter model metadata and record exact IDs,
+- [x] **DEC-11** Confirm cost unit, precision, and failed-attempt aggregation.
+- [x] **DEC-12** Approve default budgets/tool/token/time limits.
+- [x] **DEC-13** Approve the strict extraction/output contract and quality gate.
+- [x] **DEC-14** Decide whether the current preview API is hardened or retired.
+- [x] **DEC-15** Approve idempotency, restart recovery, and retry semantics.
+- [x] **DEC-16** Confirm Settings remains a view in the static SPA.
+- [x] **DEC-17** Approve credential masking, replacement, and removal behavior.
+- [x] **DEC-18** Approve prompt/page/output/error retention policy.
+- [x] **DEC-19** Approve model deprecation and safe provider-error behavior.
+- [x] **DEC-20** Approve the evaluation corpus and release quality threshold.
+- [x] **SPIKE-01** Query current OpenRouter model metadata and record exact IDs,
   deprecation dates, pricing, and support for tools/structured outputs.
-- [ ] **SPIKE-02** Prove each proposed model can use bounded web fetch/search and
-  return the strict extraction schema in one run or one repair.
-- [ ] **SPIKE-03** Verify response/generation usage cost includes all server-tool
-  charges and define the stored cost unit.
-- [ ] **SPIKE-04** Record latency, timeout behavior, blocked LinkedIn behavior,
-  and maximum observed cost; choose primary or fallback fetch architecture.
+- [x] **SPIKE-02** Prove each proposed model can produce the strict extraction
+  schema from bounded application-fetched content in one run or one repair;
+  server-tool compatibility failed and is not the selected v1 path. Kimi K2.5,
+  GLM 5.2, DeepSeek V4 Flash, and MiniMax M2.7 all passed observable fallback
+  contract checks; the unstructured Kimi K2.6 entry was replaced.
+- [~] **SPIKE-03** Verify fallback-generation usage cost and define the stored
+  cost unit. The implementation stores returned OpenRouter generation cost in
+  nano-USD; provider billing reconciliation remains outstanding.
+- [~] **SPIKE-04** Record latency, timeout behavior, blocked LinkedIn behavior,
+  and maximum observed cost. The fallback fetch architecture is selected; the
+  remaining operational measurements are outstanding.
 
 Phase 0 exit criteria: all release-blocking decisions recorded, exact catalog
 approved, all four models characterized, and one fetch architecture selected.
 
 ### Phase 1 — Schema, settings, and credential foundation
 
-- [ ] **DB-01** Add migration for credential and run tables/indexes.
-- [ ] **DB-02** Add user-settings repository getters/validated patch updates.
-- [ ] **DB-03** Add credential repository CRUD and user-scoped metadata reads.
-- [ ] **DB-04** Add run CRUD, state transitions, user/model cost aggregation,
+- [x] **DB-01** Add migration for credential and run tables/indexes.
+- [x] **DB-02** Add user-settings repository getters/validated patch updates.
+- [x] **DB-03** Add credential repository CRUD and user-scoped metadata reads.
+- [x] **DB-04** Add run CRUD, state transitions, user/model cost aggregation,
   and application/run joining.
-- [ ] **MODEL-01** Implement DEC-10 across normalization, UI, README, and
+- [x] **MODEL-01** Implement DEC-10 across normalization, UI, README, and
   `AGENTS.md` if `unknown` is approved.
-- [ ] **SEC-01** Implement versioned AES-256-GCM credential envelopes with AAD.
-- [ ] **SEC-02** Add encryption configuration validation and safe missing/wrong
+- [x] **SEC-01** Implement versioned AES-256-GCM credential envelopes with AAD.
+- [x] **SEC-02** Add encryption configuration validation and safe missing/wrong
   key behavior.
-- [ ] **CAT-01** Implement provider registry and curated exact model catalog.
-- [ ] **SET-01** Implement settings availability/reason calculation.
-- [ ] **TEST-01** Add migration, repository, encryption, catalog, availability,
+- [x] **CAT-01** Implement provider registry and curated exact model catalog.
+- [x] **SET-01** Implement settings availability/reason calculation.
+- [x] **TEST-01** Add migration, repository, encryption, catalog, availability,
   and cost precision tests.
 
 Phase 1 exit criteria: old databases migrate safely, credentials are encrypted
@@ -1044,19 +1049,19 @@ and isolated, settings default off, and no provider network call exists yet.
 
 ### Phase 2 — OpenRouter provider and extraction contract
 
-- [ ] **LLM-01** Define provider-neutral extraction/usage/error contract.
-- [ ] **LLM-02** Implement strict extraction JSON Schema and local quality gate.
-- [ ] **PROMPT-01** Write and version the source-grounded, prompt-injection-aware
+- [x] **LLM-01** Define provider-neutral extraction/usage/error contract.
+- [x] **LLM-02** Implement strict extraction JSON Schema and local quality gate.
+- [x] **PROMPT-01** Write and version the source-grounded, prompt-injection-aware
   system prompt using the external skill and ingestion notes.
-- [ ] **OR-01** Implement OpenRouter key validation.
-- [ ] **OR-02** Implement non-streaming structured extraction with the selected
+- [x] **OR-01** Implement OpenRouter key validation.
+- [x] **OR-02** Implement non-streaming structured extraction with the selected
   bounded fetch/search architecture.
-- [ ] **OR-03** Parse request IDs, usage, all call costs, tool usage, and safe
+- [x] **OR-03** Parse request IDs, usage, all call costs, tool usage, and safe
   provider errors.
-- [ ] **OR-04** Implement timeout, abort, limits, and at most one schema repair.
-- [ ] **FETCH-01** If fallback selected, implement SSRF-safe fetch/extraction and
+- [x] **OR-04** Implement timeout, abort, limits, and at most one schema repair.
+- [x] **FETCH-01** If fallback selected, implement SSRF-safe fetch/extraction and
   all controls in section 8.
-- [ ] **TEST-02** Add provider contract, prompt, schema, fixture, malicious
+- [x] **TEST-02** Add provider contract, prompt, schema, fixture, malicious
   content, cost, timeout, and error tests with fake transport.
 
 Phase 2 exit criteria: deterministic tests exercise successful and failing
@@ -1064,43 +1069,43 @@ extractions without network or provider spend; no application is written yet.
 
 ### Phase 3 — Run orchestration and backend APIs
 
-- [ ] **APP-01** Extract a shared user-scoped application service; preserve
+- [x] **APP-01** Extract a shared user-scoped application service; preserve
   manual and agent API behavior.
-- [ ] **RUN-01** Implement run enqueue/idempotency/duplicate precheck.
-- [ ] **RUN-02** Implement single-process persisted worker, state machine,
+- [x] **RUN-01** Implement run enqueue/idempotency/duplicate precheck.
+- [x] **RUN-02** Implement single-process persisted worker, state machine,
   recovery, concurrency, and redacted failure handling.
-- [ ] **RUN-03** Implement transactional application create/run link/race-safe
+- [x] **RUN-03** Implement transactional application create/run link/race-safe
   duplicate resolution.
-- [ ] **API-01** Add limited-body settings, credential, and availability APIs.
-- [ ] **API-02** Add run submit/status APIs.
-- [ ] **API-03** Add user-scoped aggregate cost API and per-application LLM
+- [x] **API-01** Add limited-body settings, credential, and availability APIs.
+- [x] **API-02** Add run submit/status APIs.
+- [x] **API-03** Add user-scoped aggregate cost API and per-application LLM
   metadata.
-- [ ] **API-04** Decide whether to harden/retain/remove the current preview API.
-- [ ] **TEST-03** Add local-password API integration tests for all new routes.
-- [ ] **TEST-04** Add OIDC authorization and cross-user isolation tests.
-- [ ] **TEST-05** Add worker restart, duplicate race, idempotency, and atomicity
+- [x] **API-04** Decide whether to harden/retain/remove the current preview API.
+- [x] **TEST-03** Add local-password API integration tests for all new routes.
+- [x] **TEST-04** Add OIDC authorization and cross-user isolation tests.
+- [x] **TEST-05** Add worker restart, duplicate race, idempotency, and atomicity
   tests.
-- [ ] **REG-01** Run all existing manual/agent auth and CRUD regression tests.
+- [x] **REG-01** Run all existing manual/agent auth and CRUD regression tests.
 
 Phase 3 exit criteria: fake-provider API flow creates exactly one application,
 persists exact usage/cost, survives restart rules, and passes isolation tests.
 
 ### Phase 4 — Frontend Settings and URL flow
 
-- [ ] **UI-01** Add Applications/Settings view navigation without a framework.
-- [ ] **UI-02** Build master toggle and OpenRouter key management/status UI.
-- [ ] **UI-03** Build curated active-model selection and disabled future-provider
+- [x] **UI-01** Add Applications/Settings view navigation without a framework.
+- [x] **UI-02** Build master toggle and OpenRouter key management/status UI.
+- [x] **UI-03** Build curated active-model selection and disabled future-provider
   placeholders.
-- [ ] **UI-04** Build grouped cost summary including failed-attempt spend.
-- [ ] **UI-05** Add Manual/Add via URL tabs with date/status fields.
-- [ ] **UI-06** Render all server availability reasons and link to Settings.
-- [ ] **UI-07** Implement submission, idempotency, polling, reload resume,
+- [x] **UI-04** Build grouped cost summary including failed-attempt spend.
+- [x] **UI-05** Add Manual/Add via URL tabs with date/status fields.
+- [x] **UI-06** Render all server availability reasons and link to Settings.
+- [x] **UI-07** Implement submission, idempotency, polling, reload resume,
   duplicate, success/warning/cost, and error states.
-- [ ] **UI-08** Display per-entry generation metadata without changing manual
+- [x] **UI-08** Display per-entry generation metadata without changing manual
   form payloads.
-- [ ] **UI-09** Complete responsive, keyboard, focus, and ARIA behavior.
-- [ ] **TEST-06** Add automated Playwright settings/URL/manual regression suite.
-- [ ] **TEST-07** Run manual desktop/mobile browser smoke tests and inspect DOM,
+- [x] **UI-09** Complete responsive, keyboard, focus, and ARIA behavior.
+- [x] **TEST-06** Add automated Playwright settings/URL/manual regression suite.
+- [x] **TEST-07** Run manual desktop/mobile browser smoke tests and inspect DOM,
   storage, network, and console for secret leakage.
 
 Phase 4 exit criteria: complete accessible browser flow passes against a fake
@@ -1108,19 +1113,20 @@ provider at desktop/mobile sizes; manual entry is unchanged.
 
 ### Phase 5 — Live LLM verification, docs, and release
 
-- [ ] **EVAL-01** Add opt-in live contract and curated-model evaluation scripts
+- [x] **EVAL-01** Add opt-in live contract and curated-model evaluation scripts
   with ignored private input files.
 - [ ] **EVAL-02** Run every curated model against the approved corpus and compare
   factual quality with the current external harness.
 - [ ] **EVAL-03** Tune prompt/limits/catalog until DEC-20 thresholds pass; record
   redacted scores, prompt version, and maximum observed cost.
-- [ ] **DOC-01** Update README setup, APIs, user workflow, cost semantics, errors,
+- [x] **DOC-01** Update README setup, APIs, user workflow, cost semantics, errors,
   backup, key loss/rotation, and live-test instructions.
-- [ ] **DOC-02** Update `AGENTS.md`, Compose/env examples, and any data-model/API
+- [x] **DOC-02** Update `AGENTS.md`, Compose/env examples, and any data-model/API
   examples affected by the implementation.
-- [ ] **OPS-01** Add safe structured run logs and verify secret/page content is
+- [x] **DOC-03** Publish a feature implementation/handoff report covering prompts, architecture, configuration, operations, tuning, test evidence, and remaining release gates.
+- [x] **OPS-01** Add safe structured run logs and verify secret/page content is
   absent.
-- [ ] **REL-01** Run syntax, unit/integration, browser, Docker build, migration,
+- [x] **REL-01** Run syntax, unit/integration, browser, Docker build, migration,
   health, and manual auth smoke checks.
 - [ ] **REL-02** Back up staging data, deploy default-off, enable one limited-key
   user/model, and complete soak checklist.

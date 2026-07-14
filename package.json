@@ -4,8 +4,11 @@
   "private": true,
   "description": "Private job application tracker for a homelab.",
   "scripts": {
-    "check": "node --check server.js && node --check public/app.js && node --check lib/application-utils.js && node --check lib/auth.js && node --check lib/database.js && node --check lib/legacy-store.js && node --check scripts/migrate-json-to-sqlite.js && node --check .codex/skills/add-job-application/scripts/upsert-job.js && node --check .codex/skills/add-job-application-api/scripts/post-job.js",
-    "test": "node --test",
+    "check": "node --check server.js && node --check public/app.js && node --check lib/application-utils.js && node --check lib/application-service.js && node --check lib/auth.js && node --check lib/database.js && node --check lib/legacy-store.js && node --check lib/llm/catalog.js && node --check lib/llm/credential-crypto.js && node --check lib/llm/evaluation.js && node --check lib/llm/safe-fetch.js && node --check lib/llm/settings-service.js && node --check lib/llm/output-schema.js && node --check lib/llm/prompt.js && node --check lib/llm/run-service.js && node --check lib/llm/providers/openrouter.js && node --check scripts/migrate-json-to-sqlite.js && node --check scripts/test-llm-job-entry-live.js && node --check scripts/evaluate-llm-job-entry.js && node --check .codex/skills/add-job-application/scripts/upsert-job.js && node --check .codex/skills/add-job-application-api/scripts/post-job.js",
+    "test": "node --test test/*.test.js",
+    "test:browser": "playwright test",
+    "test:llm:live": "node scripts/test-llm-job-entry-live.js",
+    "evaluate:llm": "node scripts/evaluate-llm-job-entry.js",
     "ci": "npm run check && npm test",
     "start": "node server.js",
     "dev": "NODE_ENV=development node --env-file=.env server.js",
@@ -18,5 +21,8 @@
     "better-sqlite3": "^12.11.1",
     "jose": "^6.2.3",
     "oidc-client-ts": "^3.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1"
   }
 }

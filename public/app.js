@@ -5,7 +5,9 @@ const state = {
   authConfig: null,
   userManager: null,
   oidcUser: null,
-  me: null
+  me: null,
+  llmSettings: null,
+  activeRunId: null
 };
 
 const fields = [
@@ -150,11 +152,84 @@ async function enterApp(me) {
   $("userIdentity").textContent =
     state.me?.name || state.me?.preferredUsername || state.me?.email ? `Signed in as ${state.me.name || state.me.preferredUsername || state.me.email}` : "";
   setDefaultDate();
-  await loadApplications();
+  await Promise.all([loadApplications(), loadLlmSettings()]);
+  const pendingRun = sessionStorage.getItem("jobadoodledoo-llm-run");
+  if (pendingRun) {
+    state.activeRunId = pendingRun;
+    setQuickAddOpen(true);
+    setEntryTab("url");
+    pollLlmRun(pendingRun).catch((error) => { $("urlEntryMessage").textContent = error.message; });
+  }
 }
 
 function setDefaultDate() {
-  $("dateApplied").value = new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  $("dateApplied").value = today;
+  $("llmDateApplied").value = today;
+}
+
+async function loadLlmSettings() {
+  state.llmSettings = await api("/api/llm/settings");
+  renderLlmSettings();
+  renderLlmAvailability();
+  const costs = await api("/api/llm/costs");
+  renderLlmCosts(costs.groups || []);
+}
+
+function renderLlmSettings() {
+  const settings = state.llmSettings;
+  if (!settings) return;
+  $("llmEnabled").checked = settings.enabled;
+  $("llmProvider").value = settings.activeProvider;
+  const openrouter = settings.providers.find((provider) => provider.id === "openrouter");
+  $("llmModel").innerHTML = `<option value="">Select model</option>${(openrouter?.models || []).map((model) => `<option value="${escapeAttribute(model.id)}" ${model.id === settings.activeModel ? "selected" : ""} ${model.available ? "" : "disabled"}>${escapeHtml(model.label)}</option>`).join("")}`;
+  $("openrouterCredentialStatus").textContent = openrouter?.configured ? `Configured (ending ${openrouter.keyHint || "unknown"}); ${openrouter.validationStatus}.` : "No key configured.";
+}
+
+function renderLlmAvailability() {
+  const availability = state.llmSettings?.availability;
+  const message = $("llmAvailability");
+  if (!availability) return;
+  message.innerHTML = availability.available
+    ? "Ready to extract a job posting. Provider costs vary by listing."
+    : `${availability.reasons.map((reason) => `<p>${escapeHtml(reason.message)} <button type="button" class="inline-link" data-open-settings>Settings</button></p>`).join("")}`;
+  message.querySelectorAll("[data-open-settings]").forEach((button) => button.addEventListener("click", () => showView("settings")));
+  $("urlSubmitButton").disabled = !availability.available || Boolean(state.activeRunId);
+}
+
+function renderLlmCosts(groups) {
+  $("llmCosts").innerHTML = groups.length ? groups.map((group) => `<p><strong>${escapeHtml(group.model)}</strong> — ${escapeHtml(group.status)}: ${escapeHtml(group.cost.amount)} ${escapeHtml(group.cost.unit)} (${group.runCount} run${group.runCount === 1 ? "" : "s"})</p>`).join("") : "No recorded LLM costs.";
+}
+
+function showView(view) {
+  const settings = view === "settings";
+  $("settingsView").hidden = !settings;
+  $("applicationForm").hidden = settings;
+  $("applicationForm").nextElementSibling.hidden = settings;
+  $("applicationsViewButton").classList.toggle("active", !settings);
+  $("settingsViewButton").classList.toggle("active", settings);
+  $("applicationsViewButton").toggleAttribute("aria-current", !settings);
+  $("settingsViewButton").toggleAttribute("aria-current", settings);
+  if (settings) loadLlmSettings().catch((error) => { $("llmSettingsMessage").textContent = error.message; });
+}
+
+function setEntryTab(tab) {
+  const url = tab === "url";
+  $("manualPanel").hidden = url;
+  $("urlPanel").hidden = !url;
+  $("manualTab").setAttribute("aria-selected", String(!url));
+  $("urlTab").setAttribute("aria-selected", String(url));
+  $("manualTab").classList.toggle("secondary", url);
+  $("urlTab").classList.toggle("secondary", !url);
+  if (url) renderLlmAvailability();
+}
+
+function handleEntryTabKeydown(event) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const tab = event.key === "ArrowLeft" || event.key === "Home" ? "manual" : "url";
+  setEntryTab(tab);
+  $(tab === "manual" ? "manualTab" : "urlTab").focus();
 }
 
 function setQuickAddOpen(open) {
@@ -318,6 +393,7 @@ function renderCard(app) {
           ${app.resumeUsed ? `<span class="badge">${escapeHtml(app.resumeUsed)}</span>` : ""}
           ${app.coverLetterSubmitted ? `<span class="badge">Cover letter</span>` : ""}
         </div>
+        ${app.llmGeneration ? `<p class="generation-meta">Generated with ${escapeHtml(app.llmGeneration.provider)} / ${escapeHtml(app.llmGeneration.model)} — ${escapeHtml(app.llmGeneration.cost.amount)} ${escapeHtml(app.llmGeneration.cost.unit)}</p>` : ""}
         ${preview ? `<p class="description">${escapeHtml(preview)}</p>` : ""}
         ${expanded ? renderExpandedDetails(app, mode) : ""}
       </div>
@@ -472,23 +548,6 @@ async function deleteApplication(id) {
   await loadApplications();
 }
 
-async function fetchPreview() {
-  const jobLink = $("jobLink").value.trim();
-  if (!jobLink) {
-    $("formMessage").textContent = "Paste a job link first.";
-    return;
-  }
-  $("formMessage").textContent = "Fetching listing title...";
-  try {
-    const preview = await api("/api/preview", { method: "POST", body: JSON.stringify({ jobLink }) });
-    if (preview.title && !$("role").value) $("role").value = preview.title;
-    if (preview.description && !$("jobDescription").value) $("jobDescription").value = preview.description;
-    $("formMessage").textContent = "Preview added. Review before saving.";
-  } catch (error) {
-    $("formMessage").textContent = error.message;
-  }
-}
-
 function escapeHtml(value) {
   return String(value || "")
     .replace(/&/g, "&amp;")
@@ -519,6 +578,76 @@ function formatDateTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString();
+}
+
+async function saveLlmSettings() {
+  $("llmSettingsMessage").textContent = "Saving settings...";
+  try {
+    state.llmSettings = await api("/api/llm/settings", { method: "PUT", body: JSON.stringify({ enabled: $("llmEnabled").checked, activeProvider: $("llmProvider").value, activeModel: $("llmModel").value }) });
+    renderLlmSettings();
+    renderLlmAvailability();
+    $("llmSettingsMessage").textContent = "Settings saved.";
+  } catch (error) { $("llmSettingsMessage").textContent = error.message; }
+}
+
+async function saveOpenrouterKey() {
+  const apiKey = $("openrouterKey").value.trim();
+  if (!apiKey) { $("llmSettingsMessage").textContent = "Enter an API key to save it."; return; }
+  $("llmSettingsMessage").textContent = "Validating key...";
+  try {
+    state.llmSettings = await api("/api/llm/providers/openrouter/credential", { method: "PUT", body: JSON.stringify({ apiKey }) });
+    $("openrouterKey").value = "";
+    renderLlmSettings(); renderLlmAvailability();
+    $("llmSettingsMessage").textContent = "API key saved and validated.";
+  } catch (error) { $("llmSettingsMessage").textContent = error.message; }
+}
+
+async function removeOpenrouterKey() {
+  try {
+    await api("/api/llm/providers/openrouter/credential", { method: "DELETE" });
+    await loadLlmSettings();
+    $("llmSettingsMessage").textContent = "API key removed.";
+  } catch (error) { $("llmSettingsMessage").textContent = error.message; }
+}
+
+async function submitUrlEntry() {
+  if (!state.llmSettings?.availability?.available || state.activeRunId) return;
+  const payload = { jobLink: $("llmJobLink").value.trim(), dateApplied: $("llmDateApplied").value, status: $("llmStatus").value, idempotencyKey: crypto.randomUUID() };
+  if (!payload.jobLink || !payload.dateApplied) {
+    $("urlEntryMessage").textContent = "Job URL and date applied are required.";
+    return;
+  }
+  $("urlEntryMessage").textContent = "Queueing job entry...";
+  try {
+    const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
+    state.activeRunId = data.run.id;
+    sessionStorage.setItem("jobadoodledoo-llm-run", data.run.id);
+    renderLlmAvailability();
+    await pollLlmRun(data.run.id);
+  } catch (error) { $("urlEntryMessage").textContent = error.message; }
+}
+
+async function pollLlmRun(id) {
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    const { run } = await api(`/api/llm/job-entry-runs/${encodeURIComponent(id)}`);
+    if (["succeeded", "duplicate", "failed", "interrupted"].includes(run.status)) {
+      state.activeRunId = null;
+      sessionStorage.removeItem("jobadoodledoo-llm-run");
+      renderLlmAvailability();
+      if (run.status === "succeeded" || run.status === "duplicate") {
+        $("urlEntryMessage").textContent = run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`;
+        $("llmJobLink").value = "";
+        await loadApplications();
+        if (run.application?.id) { state.expandedIds.add(run.application.id); render(); }
+        await loadLlmSettings();
+      } else $("urlEntryMessage").textContent = run.errorMessage || "Job entry failed.";
+      $("urlEntryMessage").focus();
+      return;
+    }
+    $("urlEntryMessage").textContent = run.status === "running" ? "Extracting job details..." : "Waiting to extract job details...";
+    await new Promise((resolve) => setTimeout(resolve, Math.min(500 + attempt * 150, 2500)));
+  }
+  $("urlEntryMessage").textContent = "Still processing. Keep this tab open or return later.";
 }
 
 $("loginForm").addEventListener("submit", async (event) => {
@@ -568,9 +697,18 @@ $("applicationForm").addEventListener("submit", async (event) => {
 });
 
 $("resetButton").addEventListener("click", resetForm);
-$("previewButton").addEventListener("click", fetchPreview);
 $("quickAddToggle").addEventListener("click", toggleQuickAdd);
 ["searchInput", "modeFilter", "statusFilter", "sortSelect"].forEach((id) => $(id).addEventListener("input", render));
+$("applicationsViewButton").addEventListener("click", () => showView("applications"));
+$("settingsViewButton").addEventListener("click", () => showView("settings"));
+$("manualTab").addEventListener("click", () => setEntryTab("manual"));
+$("urlTab").addEventListener("click", () => setEntryTab("url"));
+$("manualTab").addEventListener("keydown", handleEntryTabKeydown);
+$("urlTab").addEventListener("keydown", handleEntryTabKeydown);
+$("saveLlmSettings").addEventListener("click", saveLlmSettings);
+$("saveOpenrouterKey").addEventListener("click", saveOpenrouterKey);
+$("removeOpenrouterKey").addEventListener("click", removeOpenrouterKey);
+$("urlSubmitButton").addEventListener("click", submitUrlEntry);
 
 boot().catch((error) => {
   $("loginView").hidden = false;

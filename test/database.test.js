@@ -6,11 +6,20 @@ const test = require("node:test");
 
 const {
   createApplication,
+  createLlmRun,
+  deleteProviderCredential,
+  getProviderCredential,
+  getUserSettings,
   deleteApplication,
   getApplication,
+  getLlmRun,
   listApplications,
+  listLlmCosts,
   openDatabase,
+  saveProviderCredential,
+  updateUserSettings,
   updateApplication,
+  transitionLlmRun,
   upsertApplicationByUrls,
   upsertUser
 } = require("../lib/database");
@@ -109,5 +118,45 @@ test("SQLite URL upsert scope is per user", async () => {
     assert.notEqual(second.application.id, first.application.id);
     assert.equal(listApplications(db, robert.id).length, 1);
     assert.equal(listApplications(db, alice.id).length, 1);
+  });
+});
+
+test("LLM settings and encrypted credential metadata are isolated and cascade with their user", async () => {
+  await withDatabase(async (db) => {
+    const robert = testUser(db, "robert");
+    const alice = testUser(db, "alice");
+    assert.deepEqual(getUserSettings(db, robert.id), {});
+    updateUserSettings(db, robert.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "model/a" } });
+    assert.equal(getUserSettings(db, robert.id).llm.enabled, true);
+    assert.deepEqual(getUserSettings(db, alice.id), {});
+
+    saveProviderCredential(db, robert.id, "openrouter", {
+      encrypted_api_key: "v1.ciphertext",
+      key_hint: "1234",
+      validation_status: "valid",
+      validated_at: "2026-07-13T00:00:00.000Z"
+    });
+    assert.equal(getProviderCredential(db, robert.id, "openrouter").key_hint, "1234");
+    assert.equal(getProviderCredential(db, alice.id, "openrouter"), null);
+    assert.equal(deleteProviderCredential(db, robert.id, "openrouter"), true);
+    assert.equal(getProviderCredential(db, robert.id, "openrouter"), null);
+  });
+});
+
+test("deleting a generated application preserves its historical run cost with a null link", async () => {
+  await withDatabase(async (db) => {
+    const user = testUser(db, "robert");
+    const application = createApplication(db, user.id, applicationPayload());
+    const run = createLlmRun(db, user.id, {
+      idempotencyKey: "abababab-abab-4bab-8bab-abababababab", submittedUrl: application.jobLink,
+      canonicalUrl: "linkedin:jobs:4356651718", provider: "openrouter", model: "z-ai/glm-5.2",
+      promptVersion: "job-entry-v1", dateApplied: application.dateApplied, applicationStatus: application.status
+    });
+    transitionLlmRun(db, user.id, run.id, "running");
+    transitionLlmRun(db, user.id, run.id, "succeeded", { applicationId: application.id, costAmountNanos: 1234567, costUnit: "USD" });
+    assert.equal(deleteApplication(db, user.id, application.id), true);
+    const stored = getLlmRun(db, user.id, run.id);
+    assert.equal(stored.applicationId, null);
+    assert.deepEqual(listLlmCosts(db, user.id), [{ provider: "openrouter", model: "z-ai/glm-5.2", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, lastUsedAt: stored.createdAt }]);
   });
 });

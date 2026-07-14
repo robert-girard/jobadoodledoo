@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "greenhouse-platform-role",
+      "jobLink": "https://public.example.com/jobs/platform-engineer",
+      "expected": {
+        "required": {
+          "company": "Example Co",
+          "role": "Platform Engineer",
+          "source": "Example Careers",
+          "workMode": "hybrid"
+        },
+        "sections": {
+          "responsibilities": 2,
+          "requiredQualifications": 2,
+          "preferredQualifications": 1,
+          "compensation": 1
+        },
+        "forbiddenPhrases": ["visa sponsorship available"]
+      }
+    }
+  ]
+}

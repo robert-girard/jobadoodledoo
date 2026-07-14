@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+const fs = require("node:fs");
+const { OPENROUTER_MODELS } = require("../lib/llm/catalog");
+const { meetsReleaseThreshold, parseEvaluationCorpus, scoreExtraction } = require("../lib/llm/evaluation");
+const { PROMPT_VERSION } = require("../lib/llm/prompt");
+const { runLiveExtraction } = require("./test-llm-job-entry-live");
+
+async function main() {
+  if (process.env.LLM_LIVE_TEST !== "1") return fail("Refusing evaluation: set LLM_LIVE_TEST=1.");
+  if (!process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY) return fail("Set JOBADOODLEDOO_OPENROUTER_DEV_KEY.");
+  const { corpus, releaseEvaluation } = loadCorpus();
+  const results = [];
+  for (const model of OPENROUTER_MODELS) {
+    for (const item of corpus.cases) {
+      try {
+        const checked = await runLiveExtraction({ apiKey: process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY, jobLink: item.jobLink, modelId: model.id });
+        const score = scoreExtraction(checked.result.payload, item.jobLink, item.expected);
+        results.push(redactedResult(model.id, item.id, checked.result, score));
+      } catch (error) {
+        results.push({ model: model.id, caseId: item.id, ok: false, errorCode: error.code || "PROVIDER_UNAVAILABLE" });
+      }
+    }
+  }
+  const contractOk = results.length > 0 && results.every((result) => result.ok);
+  const releaseReady = releaseEvaluation && contractOk;
+  console.log(JSON.stringify({ contractOk, releaseEvaluation, releaseReady, promptVersion: PROMPT_VERSION, threshold: "schema, required fields, retained URL, >=90% checked section coverage, zero forbidden claims", results }, null, 2));
+  process.exitCode = contractOk ? 0 : 1;
+}
+
+function loadCorpus() {
+  const filename = process.env.LLM_EVALUATION_CORPUS;
+  if (filename) return { corpus: parseEvaluationCorpus(JSON.parse(fs.readFileSync(filename, "utf8"))), releaseEvaluation: true };
+  if (!process.env.LLM_TEST_JOB_URL) throw new Error("Set LLM_EVALUATION_CORPUS to a private version-1 corpus, or LLM_TEST_JOB_URL for a one-case contract-only evaluation.");
+  return { corpus: parseEvaluationCorpus({ version: 1, cases: [{ id: "single-contract", jobLink: process.env.LLM_TEST_JOB_URL, expected: {} }] }), releaseEvaluation: false };
+}
+
+function redactedResult(model, caseId, result, score) {
+  return {
+    model, caseId, ok: meetsReleaseThreshold(score), schemaValid: score.schemaValid, requiredFieldCorrect: score.requiredFieldCorrect,
+    requiredFieldsChecked: score.requiredFieldsChecked, sourceUrlRetained: score.sourceUrlRetained,
+    sectionCoverage: score.sectionCoverage, sectionsChecked: score.sectionsChecked, forbiddenClaimCount: score.forbiddenClaimCount,
+    usage: { promptTokens: result.usage?.promptTokens, completionTokens: result.usage?.completionTokens, totalTokens: result.usage?.totalTokens, cost: result.usage?.cost }
+  };
+}
+
+function fail(message) { console.error(message); process.exitCode = 1; }
+main().catch((error) => fail(error.message));
+
+module.exports = { loadCorpus, redactedResult };
