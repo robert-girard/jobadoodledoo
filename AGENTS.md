@@ -41,19 +41,26 @@ The current app is intentionally small:
 Development:
 
 ```bash
-APP_PASSWORD="test-password" \
-SESSION_SECRET="$(openssl rand -hex 32)" \
-AGENT_TOKEN="dev-agent-token" \
-AGENT_OWNER_USERNAME="robert" \
-DATABASE_FILE="./data/jobadoodledoo.sqlite" \
-PORT=3000 \
+cp .env.development.example .env.development
+# Fill in local-only values; never commit this file.
 npm run dev
+```
+
+Password-only local staging (run on the same computer as the browser):
+
+```bash
+cp .env.local-staging.example .env.local-staging
+# Replace APP_PASSWORD and SESSION_SECRET; use: openssl rand -hex 32
+# Replace LLM_CREDENTIAL_ENCRYPTION_KEY; use: openssl rand -base64 32
+npm run start:local-staging
 ```
 
 Production-like local Docker:
 
 ```bash
-docker compose up -d --build
+cp .env.production.example .env.production
+# Fill in production values; never commit this file.
+npm run docker:production
 ```
 
 Syntax checks:
@@ -90,8 +97,15 @@ curl -s http://127.0.0.1:3000/api/health
 - `AGENT_OWNER_USERNAME`: owner for temporary agent bridge, defaults to `robert`.
 - `PORT`: optional, defaults to `3000`.
 - `DATA_DIR`: optional, defaults to `./data` locally and `/data` in Docker.
+- `LLM_CREDENTIAL_ENCRYPTION_KEY`: required, canonical base64 32-byte secret
+  before users can store or use OpenRouter credentials.
+- `LLM_JOB_ENTRY_CONCURRENCY`: optional, defaults to one persisted job-entry
+  worker at a time.
 
-Do not add secrets to tracked files. Use `.env` locally for Docker Compose.
+Do not add secrets to tracked files. Use `.env.development` for OIDC local
+development, `.env.local-staging` for password-only local browser staging, and
+`.env.production` for the production-style Compose command.
+The legacy `.env` remains supported by direct Docker Compose.
 
 ## Data Model
 
@@ -155,6 +169,7 @@ Allowed `workMode` values:
 - `remote`
 - `hybrid`
 - `onsite`
+- `unknown`
 
 Allowed `status` values:
 
@@ -185,6 +200,28 @@ exactly one local user for agent writes.
 If the app is not running, prefer importing through
 `scripts/migrate-json-to-sqlite.js` or a future CLI path instead of editing the
 SQLite database manually.
+
+## LLM-assisted entry
+
+`/api/llm/*` routes require browser authentication and are always scoped to the
+authenticated user. API keys are encrypted at rest, never returned by settings
+responses, and may only be submitted to the credential endpoint. URL entry
+runs persist status, source URLs, provider/model, prompt version, token usage,
+and USD nano-unit cost. Never use `AGENT_TOKEN` or the external agent endpoint
+for in-process LLM entry.
+
+Normal tests must not call OpenRouter. `npm run test:llm:live` is an explicit
+opt-in command requiring `LLM_LIVE_TEST=1`,
+`JOBADOODLEDOO_OPENROUTER_DEV_KEY`, and `LLM_TEST_JOB_URL`. For a release
+evaluation, `npm run evaluate:llm` requires the first two variables plus an
+ignored `LLM_EVALUATION_CORPUS` JSON file; its example schema is in
+`doc/llm-evaluation-corpus.example.json`. `LLM_TEST_JOB_URL` alone runs only a
+one-case provider contract check and must not be treated as release evidence.
+
+The v1 fallback fetcher is the only app-owned scraping path: keep its SSRF
+controls (scheme, DNS/private-address rejection, redirect, MIME, byte, and
+timeout limits) intact. It may never forward browser cookies, API keys, or
+authorization headers to a job site.
 
 ## Development Guidelines
 

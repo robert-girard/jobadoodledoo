@@ -13,7 +13,8 @@ process.env.OIDC_CLIENT_ID = "jobadoodledoo-client";
 process.env.OIDC_AUDIENCE = "jobadoodledoo";
 
 const { clearJwksCache } = require("../lib/auth");
-const { server, ensureStore } = require("../server");
+const { server, ensureStore, getDb } = require("../server");
+const { createLlmRun, findUser } = require("../lib/database");
 
 let baseUrl;
 let jwksServer;
@@ -158,6 +159,22 @@ test("the same normalized listing URL can exist for different users", async () =
   assert.equal(robertCreated.response.status, 201);
   assert.equal(aliceCreated.response.status, 201);
   assert.notEqual(robertCreated.body.application.id, aliceCreated.body.application.id);
+});
+
+test("LLM run and cost APIs do not leak across OIDC users", async () => {
+  const robertHeaders = await authHeaders("llm-robert");
+  const aliceHeaders = await authHeaders("llm-alice");
+  await request("/api/me", { headers: robertHeaders });
+  const robert = findUser(getDb(), { username: "llm-robert" });
+  const run = createLlmRun(getDb(), robert.id, {
+    idempotencyKey: "11111111-1111-4111-8111-111111111111", submittedUrl: "https://jobs.example.test/one", canonicalUrl: "jobs.example.test/one",
+    dateApplied: "2026-07-13", applicationStatus: "applied", provider: "openrouter", model: "z-ai/glm-5.2", promptVersion: "job-entry-v1"
+  });
+  const otherRun = await request(`/api/llm/job-entry-runs/${run.id}`, { headers: aliceHeaders });
+  assert.equal(otherRun.response.status, 404);
+  const otherCosts = await request("/api/llm/costs", { headers: aliceHeaders });
+  assert.equal(otherCosts.response.status, 200);
+  assert.equal(otherCosts.body.groups.length, 0);
 });
 
 test("Keycloak-authorized agent token upserts for exactly one mapped user", async () => {

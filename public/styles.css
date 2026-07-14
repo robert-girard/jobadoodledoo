@@ -144,6 +144,18 @@ h2 {
   color: #86d3cb;
 }
 
+.view-nav {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+}
+
+.view-nav .secondary.active {
+  border-color: #86d3cb;
+  background: #1e4f4b;
+  color: #fff;
+}
+
 .user-identity {
   color: #c8d9dd;
   font-size: 14px;
@@ -231,6 +243,30 @@ h2 {
   border-top: 1px solid var(--line);
   padding: 18px 20px 20px;
 }
+
+.entry-tabs { display: flex; gap: 8px; }
+
+.availability-panel,
+.settings-card {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfb;
+  padding: 16px;
+}
+
+.availability-panel { margin-bottom: 14px; color: var(--muted); }
+.availability-panel p, .cost-list p { margin: 0; }
+.inline-link { min-height: auto; border: 0; background: transparent; color: var(--accent-dark); padding: 0; text-decoration: underline; }
+.inline-link:hover { background: transparent; }
+.settings-section { display: grid; gap: 16px; max-width: 760px; }
+.settings-card h3 { margin: 0; }
+.toggle-label { display: flex; align-items: center; gap: 10px; }
+.toggle-label input { width: auto; }
+.coming-soon { color: var(--muted); opacity: .65; }
+.cost-list { display: grid; gap: 8px; color: var(--muted); }
+.generation-meta { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 
 .form-actions {
   flex-wrap: wrap;

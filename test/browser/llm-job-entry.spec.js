@@ -1,0 +1,110 @@
+const { test, expect } = require("@playwright/test");
+
+async function signIn(page) {
+  await page.goto("/");
+  await page.getByLabel("Password").fill("browser-test-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
+}
+
+test("Settings exposes curated models and disabled URL entry explains setup", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "LLM-assisted entry" })).toBeVisible();
+  await expect(page.getByLabel("OpenRouter model")).toContainText("Kimi K2.5");
+  await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
+  await expect(page.getByText("Anthropic — coming later")).toBeVisible();
+  await expect(page.getByText("OpenAI — coming later")).toBeVisible();
+
+  await page.getByRole("button", { name: "Applications" }).click();
+  await page.getByRole("button", { name: /Quick add/ }).click();
+  await page.getByRole("tab", { name: "Manual entry" }).press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Add via URL" })).toBeFocused();
+  await expect(page.locator("#llmAvailability")).toContainText("LLM-assisted entry is disabled. Enable it in Settings.");
+  await expect(page.getByRole("button", { name: "Create from URL" })).toBeDisabled();
+  await expect(page.getByText(/Cannot create from URL: LLM-assisted entry is disabled/)).toBeVisible();
+});
+
+test("manual entry remains usable alongside the URL tab", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: /Quick add/ }).click();
+  await page.getByLabel("Source").fill("LinkedIn");
+  await page.getByLabel("Company", { exact: true }).fill("Example Co");
+  await page.getByLabel("Role").fill("Platform Engineer");
+  await page.getByLabel("Job link").fill("https://jobs.example.test/platform");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Example Co - Platform Engineer")).toBeVisible();
+});
+
+test("settings and URL entry controls remain usable at a mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Applications" }).click();
+  await page.getByRole("button", { name: /Quick add/ }).click();
+  await page.getByRole("tab", { name: "Add via URL" }).click();
+  await expect(page.getByRole("button", { name: "Create from URL" })).toBeVisible();
+});
+
+test("Settings saves the per-user run cost and duration limits", async ({ page }) => {
+  await signIn(page);
+  let saved;
+  await page.route("**/api/llm/settings", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { ...saved, providers: [], availability: { available: false, reasons: [] } } });
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
+  await expect(page.getByLabel("Maximum run duration (seconds)")).toHaveValue("60");
+  await page.getByLabel("Maximum accepted run cost (USD)").fill("0.17");
+  await page.getByLabel("Maximum run duration (seconds)").fill("45");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => saved?.maxRunCostUsd).toBe("0.17");
+  await expect.poll(() => saved?.maxRunDurationSeconds).toBe("45");
+});
+
+test("URL entry falls back when randomUUID is unavailable, polls once, and renders its cost", async ({ page }) => {
+  const generated = {
+    id: "generated-1", dateApplied: "2026-07-13", source: "Example Careers", jobLink: "https://jobs.example.test/platform",
+    sourceUrls: ["https://jobs.example.test/platform"], company: "Example Co", companySite: "", role: "Platform Engineer", salary: "",
+    workMode: "unknown", officeFrequency: "", jobDescription: "", resumeUsed: "", coverLetterSubmitted: false, coverLetterNotes: "", status: "applied", notes: "",
+    jobDetails: { summary: ["Platform role context.", "Reliable delivery ownership."], responsibilities: [], requiredQualifications: [], preferredQualifications: [], educationExperience: [], benefits: [], compensation: [], workMode: [], hiringNotes: [], sourceNotes: ["Source: jobs.example.test"] },
+    llmGeneration: { provider: "openrouter", model: "z-ai/glm-5.2", cost: { amount: "0.00125", unit: "USD" } }
+  };
+  const settings = {
+    enabled: true, activeProvider: "openrouter", activeModel: "z-ai/glm-5.2", maxRunCostUsd: "0.25", maxRunDurationSeconds: 60, availability: { available: true, reasons: [] },
+    providers: [{ id: "openrouter", configured: true, keyHint: "cret", validationStatus: "valid", models: [{ id: "z-ai/glm-5.2", label: "GLM 5.2", available: true }] }]
+  };
+  let runPosts = 0;
+  let submitted;
+  await page.addInitScript(() => Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: undefined }));
+  await signIn(page);
+  await page.route("**/api/llm/settings", (route) => route.fulfill({ json: settings }));
+  await page.route("**/api/llm/costs", (route) => route.fulfill({ json: { groups: [] } }));
+  await page.route("**/api/applications", (route) => route.fulfill({ json: { applications: [generated] } }));
+  await page.route("**/api/llm/job-entry-runs**", async (route) => {
+    if (route.request().method() === "POST") {
+      runPosts += 1;
+      submitted = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { run: { id: "run-1" } } });
+    }
+    return route.fulfill({ json: { run: { id: "run-1", status: "succeeded", cost: { amount: "0.00125", unit: "USD" }, application: generated, warnings: [] } } });
+  });
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Applications" }).click();
+  await page.getByRole("button", { name: /Quick add/ }).click();
+  await page.getByRole("tab", { name: "Add via URL" }).click();
+  await page.getByLabel("Job URL").fill(generated.jobLink);
+  await page.getByRole("button", { name: "Create from URL" }).click();
+
+  await expect(page.getByText("Application created. Cost: 0.00125 USD.")).toBeFocused();
+  await expect(page.getByText("Example Co - Platform Engineer")).toBeVisible();
+  await expect(page.getByText("Generated with openrouter / z-ai/glm-5.2 — 0.00125 USD")).toBeVisible();
+  await expect(page.getByLabel("Job URL")).toHaveValue("");
+  expect(runPosts).toBe(1);
+  expect(submitted.idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("jobadoodledoo-llm-run"))).toBeNull();
+});

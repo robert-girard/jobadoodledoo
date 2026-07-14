@@ -17,6 +17,31 @@ Node app, stores data in SQLite, and supports OIDC login through Keycloak.
 - SQLite persistence with a JSON migration command.
 - Temporary single-owner agent bridge, with a planned admin-managed API token
   path for automation.
+- Optional LLM-assisted URL entry through a user-owned OpenRouter API key.
+
+## Environment files
+
+Keep development and production configuration separate:
+
+- `.env.development` is used by `npm run dev`.
+- `.env.local-staging` is used by `npm run start:local-staging` for password-only
+  staging on the same computer as the browser.
+- `.env.production` is used by `npm run start:production` and
+  `npm run docker:production`.
+- Docker Compose without an explicit `--env-file` continues to use `.env` for
+  backward compatibility.
+
+Copy the corresponding committed template first. Real environment files are
+ignored by Git and must never be committed:
+
+```bash
+cp .env.development.example .env.development
+cp .env.local-staging.example .env.local-staging
+cp .env.production.example .env.production
+```
+
+The development Keycloak client uses the loopback callback and must match the
+Keycloak client exactly. The production file must use the public HTTPS URL.
 
 ## Run Locally
 
@@ -26,28 +51,50 @@ Password fallback, useful before Keycloak is available:
 APP_PASSWORD="change-me" \
 SESSION_SECRET="$(openssl rand -hex 32)" \
 DATABASE_FILE="./data/jobadoodledoo.sqlite" \
+LLM_CREDENTIAL_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
 npm start
 ```
 
-OIDC mode with local placeholder values:
+Password-only local staging, with a separate database and no Keycloak, HTTPS,
+proxy, or SSH tunnel, is intended for running the app on the same computer as
+the browser:
 
 ```bash
-DATABASE_FILE="./data/jobadoodledoo.sqlite" \
-OIDC_ISSUER="http://192.168.0.72:8081/realms/jobadoodledoo" \
-OIDC_CLIENT_ID="jobadoodledoo" \
-OIDC_AUDIENCE="jobadoodledoo" \
-OIDC_REDIRECT_URI="http://localhost:3000/" \
-OIDC_POST_LOGOUT_REDIRECT_URI="http://localhost:3000/" \
-AGENT_TOKEN="dev-agent-token" \
-AGENT_OWNER_USERNAME="robert" \
+cp .env.local-staging.example .env.local-staging
+# Edit APP_PASSWORD. Replace SESSION_SECRET with: openssl rand -hex 32
+# Replace LLM_CREDENTIAL_ENCRYPTION_KEY with: openssl rand -base64 32
+npm run start:local-staging
+```
+
+Then open <http://localhost:3000>. Do not use the template placeholders as real
+credentials, and do not copy this file to a remote host expecting your browser's
+`localhost` to reach it. This local command uses Node watch mode and restarts
+the server when server-side files change; refresh the browser to load changes
+to files under `public/`.
+
+OIDC development mode:
+
+```bash
+cp .env.development.example .env.development
+# Edit .env.development with local-only values.
 npm run dev
 ```
+
+This command also uses Node watch mode. Refresh the browser after frontend
+changes under `public/`.
 
 Open <http://localhost:3000>.
 
 ## Docker Compose
 
-Create `.env`:
+Create `.env.production`:
+
+```bash
+cp .env.production.example .env.production
+# Edit .env.production; do not commit it.
+```
+
+It must include values such as:
 
 ```bash
 OIDC_ISSUER=https://auth.example.com/realms/jobadoodledoo
@@ -57,17 +104,118 @@ OIDC_REDIRECT_URI=https://jobs.example.com/
 OIDC_POST_LOGOUT_REDIRECT_URI=https://jobs.example.com/
 AGENT_TOKEN=optional-temporary-agent-token
 AGENT_OWNER_USERNAME=robert
+LLM_CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -base64 32)
 ```
 
-Start the app:
+Start the production-style Compose deployment:
 
 ```bash
-docker compose up -d --build
+npm run docker:production
 ```
 
 Expose port `3001` through NGINX Proxy Manager or Cloudflare Tunnel. Persisted
 data lives in `/data/jobadoodledoo.sqlite` inside the container and in
 `${JOBADOODLEDOO_DATA_DIR:-./data}` on the host.
+
+## LLM-assisted job entry
+
+Set `LLM_CREDENTIAL_ENCRYPTION_KEY` to a canonical base64-encoded 32-byte
+secret before enabling LLM support. Generate and retain it outside this
+repository:
+
+```bash
+openssl rand -base64 32
+```
+
+`LLM_JOB_ENTRY_CONCURRENCY` is optional and defaults to `1`; values above `8`
+are capped to keep the single-instance SQLite worker bounded.
+
+After signing in, open **Settings**, save and validate an OpenRouter API key,
+choose a curated model, and enable LLM-assisted entry. The URL tab then queues
+a job-entry run and creates an application only after its structured result
+passes local validation. The key is encrypted with AES-256-GCM and is never
+returned to the browser. Losing the encryption key makes saved provider keys
+unreadable; users must replace them. Back up the database and encryption key
+through separate secure mechanisms.
+
+Costs are stored exactly as OpenRouter-reported USD nano-units. The Settings
+view groups costs by model and status, including failed billable attempts. The
+app does not estimate OpenRouter costs. Each user has a maximum accepted
+per-run cost, defaulting to $0.25. It prevents a validation repair after known
+reported cost reaches the budget and rejects a completed run above the budget;
+an OpenRouter API-key credit limit remains the hard provider-spend backstop.
+Each user can also set a whole-run time limit, defaulting to 60 seconds. It
+covers credential validation, source retrieval, extraction, and any repair; a
+timed-out run creates no application.
+
+Authenticated LLM endpoints are:
+
+- `GET` / `PUT` `/api/llm/settings`
+- `PUT` / `DELETE` `/api/llm/providers/openrouter/credential`
+- `POST` `/api/llm/job-entry-runs`, `GET` `/api/llm/job-entry-runs/:id`
+- `GET` `/api/llm/costs`
+
+Job pages are retrieved by a bounded server-side fallback: only public HTTP(S)
+addresses are allowed, redirects and response sizes are limited, private and
+link-local networks are rejected, and compact untrusted page text is passed to
+the model. Search fallback is not enabled in v1. Do not set the server
+encryption key if you want the feature to remain unavailable by default.
+
+### Opt-in provider verification
+
+Normal tests never spend provider credit. To run one bounded live contract
+check with the local development key, explicitly set every variable below:
+
+```bash
+LLM_LIVE_TEST=1 \
+JOBADOODLEDOO_OPENROUTER_DEV_KEY="..." \
+LLM_TEST_JOB_URL="https://public.example.com/job" \
+npm run test:llm:live
+```
+
+The command reports only model/request-count and aggregate token/cost metadata;
+it never prints the key or fetched page content. For release evaluation, copy
+[`doc/llm-evaluation-corpus.example.json`](doc/llm-evaluation-corpus.example.json)
+to an ignored `data/` path, replace the example with approved public postings
+and expected source facts, then run:
+
+```bash
+LLM_LIVE_TEST=1 \
+JOBADOODLEDOO_OPENROUTER_DEV_KEY="..." \
+LLM_EVALUATION_CORPUS="data/llm-evaluation-corpus.json" \
+npm run evaluate:llm
+```
+
+For a diagnostic comparison that includes disabled curated models and persists
+redacted timing/cost results plus a local HTML box-plot report, add
+`LLM_EVALUATION_INCLUDE_DISABLED=1` and
+`LLM_EVALUATION_OUTPUT=output/llm-benchmark.json`, then run:
+
+```bash
+LLM_BENCHMARK_INPUT=output/llm-benchmark.json \
+LLM_BENCHMARK_REPORT=output/llm-benchmark-report.html \
+npm run report:llm:benchmark
+```
+
+The evaluator reports only case IDs, release metrics, and aggregate
+token/cost metadata; it never prints URLs, page text, API keys, or model
+output. Without `LLM_EVALUATION_CORPUS`, it accepts `LLM_TEST_JOB_URL` for a
+single contract-only case, not a factual-quality release evaluation.
+
+To create a reviewable local corpus draft from the approved legacy application
+export, run `npm run build:llm:corpus`. It writes an ignored
+`data/llm-evaluation-corpus.draft.json`; review every expected fact and reserve
+a holdout split before using it for release evaluation.
+
+To prepare only currently retrievable cases whose historical company and role
+still appear in fetched source text, run `npm run prepare:llm:review`. It
+writes `data/llm-evaluation-corpus.review.json` with conservative company/role
+expectations only; it is still a review input, not an approved release corpus.
+
+Completed LLM runs emit one JSON log event containing a hashed user identifier,
+provider/model, status, timing, token counts, cost, and an error code when
+applicable. Logs intentionally omit credentials, URLs, prompts, page text, and
+raw model output.
 
 ## Keycloak Requirements
 
@@ -147,9 +295,13 @@ Required application fields are `dateApplied`, `source`, `jobLink`, `company`,
 and `role`. `sourceUrls` is optional. The agent endpoint upserts by any known
 listing URL for the resolved user only.
 
+Allowed `workMode` values are `remote`, `hybrid`, `onsite`, and `unknown`.
+Use `unknown` when a listing does not state a work arrangement; do not guess.
+
 ## Development Checks
 
 ```bash
 npm run check
 npm test
+npm run test:browser
 ```
