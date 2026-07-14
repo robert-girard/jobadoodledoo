@@ -131,12 +131,27 @@ openssl rand -base64 32
 are capped to keep the single-instance SQLite worker bounded.
 
 After signing in, open **Settings**, save and validate an OpenRouter API key,
-choose a curated model, and enable LLM-assisted entry. The URL tab then queues
-a job-entry run and creates an application only after its structured result
-passes local validation. The key is encrypted with AES-256-GCM and is never
-returned to the browser. Losing the encryption key makes saved provider keys
-unreadable; users must replace them. Back up the database and encryption key
-through separate secure mechanisms.
+choose a curated model, and enable LLM-assisted entry. **Add via URL** queues a
+job-entry run from the server-retrieved public page. **Paste posting text** is
+the user-mediated fallback for pages blocked from server retrieval or rendered
+only in the browser: provide the public URL and text you can already see. It
+does not bypass job-board controls, automate a browser, or forward cookies.
+Both paths create an application only after the structured result passes local
+validation.
+
+Pasted text is untrusted and limited to 80,000 normalized characters. Its raw
+contents are AES-256-GCM encrypted with the existing encryption key while a
+run is queued or processing, are bound to that user and run, are never returned
+by APIs or normal logs, and are deleted when the run completes or is
+interrupted. A backup made while a run is active can therefore contain only its
+temporary encrypted payload. Created applications include safe provenance that
+the source was user-provided; verify their facts against the submitted URL.
+
+The provider key is encrypted with AES-256-GCM and is never returned to the
+browser. Losing the encryption key makes saved provider keys and active pasted
+source payloads unreadable; users must replace the key and any affected run
+will fail safely. Back up the database and encryption key through separate
+secure mechanisms.
 
 Costs are stored exactly as OpenRouter-reported USD nano-units. The Settings
 view groups costs by model and status, including failed billable attempts. The

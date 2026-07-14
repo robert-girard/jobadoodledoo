@@ -1,7 +1,7 @@
 # LLM-Assisted Job Entry: implementation and tuning handoff
 
-Last updated: 2026-07-13  
-Status: implemented in the working tree; release remains gated by factual
+Last updated: 2026-07-14
+Status: URL and pasted-text entry are implemented in the working tree; release remains gated by factual
 evaluation and staging tasks in [the implementation plan](./llm-job-entry-implementation-plan.md).
 
 ## Prompt and JSON contract
@@ -41,13 +41,18 @@ in persisted runs or benchmark output.
       -> authenticated server.js APIs
       -> settings service / run service
       -> SQLite, AES-256-GCM credential crypto, SQLite-backed worker
-      -> credential validation and bounded public-page fetch
+      -> credential validation and bounded public-page fetch OR encrypted user-pasted source
       -> OpenRouter adapter and OpenRouter
       -> strict schema plus local quality validation
       -> shared application service and SQLite
       -> browser polling, generation metadata, and cost display
 
-URL entry creates a persisted queued run and returns 202. The worker
+URL entry creates a persisted queued run and returns 202. Paste posting text
+uses the same run flow but stores its user-provided source temporarily as an
+AES-256-GCM encrypted user/run-bound payload, skips server retrieval, and adds
+safe provenance to the resulting application. The raw pasted content is not
+returned or logged and is deleted on success, failure, duplicate, or restart
+interruption. The worker
 revalidates/decrypts the per-user key, fetches the public page, requests
 structured extraction, validates locally, and transactionally creates one
 normal user-scoped application only on success. Duplicate URLs do not spend
@@ -66,7 +71,7 @@ disabled in v1.
 | Schema/quality gate | [lib/llm/output-schema.js](../lib/llm/output-schema.js) |
 | Queue/recovery/logs | [lib/llm/run-service.js](../lib/llm/run-service.js) |
 | Settings/crypto | [lib/llm/settings-service.js](../lib/llm/settings-service.js), [lib/llm/credential-crypto.js](../lib/llm/credential-crypto.js) |
-| Persistence/costs | [lib/database.js](../lib/database.js) |
+| Persistence/costs and temporary sources | [lib/database.js](../lib/database.js) |
 | HTTP/UI | [server.js](../server.js), [public/app.js](../public/app.js) |
 | Evaluation | [lib/llm/evaluation.js](../lib/llm/evaluation.js), [scripts/evaluate-llm-job-entry.js](../scripts/evaluate-llm-job-entry.js) |
 
@@ -75,6 +80,9 @@ disabled in v1.
 This document is the single entry point for the next context. The current
 baseline is in [the evaluation report](./llm-evaluation-run-2026-07-13.md), and
 the executable scoring logic is in `lib/llm/evaluation.js`.
+
+The next implementation branch is documented in
+[the pasted-posting-text plan](./pasted-posting-text-implementation-plan.md).
 
 Current corpus state: the approved evaluation split has three cases and one
 holdout. `data/llm-evaluation-corpus.candidates.json` is an ignored private
@@ -153,6 +161,7 @@ or be committed.
 | Redirects | 3 maximum; every hop is public-address checked |
 | Fetch | 12 seconds; HTML/JSON only; 1.5 MB decompressed maximum |
 | Source content | Title, metadata, JSON-LD, visible text; 80,000 characters maximum |
+| Pasted source | User-supplied visible text only; normalized 80,000 characters maximum; encrypted while queued/running and deleted at terminal outcome |
 | Provider request | Remaining whole-run time (60 seconds by default), temperature 0, 4,000 completion tokens; OpenRouter routing prefers throughput |
 | Repair | One additional extraction request maximum |
 | Output | Strings: 8,000 chars; arrays: 40 items and 2,000 chars/item |

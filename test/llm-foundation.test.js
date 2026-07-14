@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const { getModel, OPENROUTER_MODELS } = require("../lib/llm/catalog");
-const { decryptCredential, encryptCredential, encryptionKeyFromEnv, keyHint } = require("../lib/llm/credential-crypto");
+const { decryptCredential, encryptCredential, decryptRunSourceText, encryptRunSourceText, encryptionKeyFromEnv, keyHint } = require("../lib/llm/credential-crypto");
 const { availability, publicSettings, validateSettings } = require("../lib/llm/settings-service");
 const { buildUserMessage, describeContentShape, extractJob, parseStructuredPayload, structuredContent, validateCredential } = require("../lib/llm/providers/openrouter");
 const { extractionJsonSchema, validateExtraction } = require("../lib/llm/output-schema");
@@ -26,6 +26,17 @@ test("credential encryption uses random authenticated AES-GCM envelopes", () => 
   assert.throws(() => decryptCredential(first, { ...context, userId: "user-b" }), /cannot be decrypted/);
   assert.throws(() => decryptCredential(first, { ...context, provider: "openai" }), /cannot be decrypted/);
   assert.throws(() => decryptCredential(`${first}x`, context), /cannot be decrypted/);
+});
+
+test("temporary pasted sources are encrypted and bound to the exact user and run", () => {
+  const source = "Example public job posting text";
+  const first = encryptRunSourceText(source, { userId: "user-a", runId: "run-a", key });
+  const second = encryptRunSourceText(source, { userId: "user-a", runId: "run-a", key });
+  assert.notEqual(first, second);
+  assert.equal(first.includes(source), false);
+  assert.equal(decryptRunSourceText(first, { userId: "user-a", runId: "run-a", key }), source);
+  assert.throws(() => decryptRunSourceText(first, { userId: "user-b", runId: "run-a", key }), /cannot be decrypted/);
+  assert.throws(() => decryptRunSourceText(first, { userId: "user-a", runId: "run-b", key }), /cannot be decrypted/);
 });
 
 test("credential encryption key must be a canonical base64 32-byte secret", () => {

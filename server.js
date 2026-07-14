@@ -356,7 +356,7 @@ async function handleApi(req, res) {
   }
 
   if (url.pathname === "/api/llm/job-entry-runs" && req.method === "POST") {
-    const body = await readJson(req);
+    const body = await readJson(req, 512 * 1024);
     const result = getLlmRunService().enqueue({ userId: context.user.id, ...body });
     return send(res, result.run.status === "duplicate" ? 200 : result.created ? 202 : 200, { run: publicRun(context.user.id, result.run) });
   }
@@ -407,7 +407,7 @@ function getLlmSettingsResponse(userId) {
 function publicRun(userId, run) {
   const application = run.applicationId ? getApplicationForRun(userId, run.applicationId) : null;
   return {
-    id: run.id, status: run.status, statusUrl: `/api/llm/job-entry-runs/${run.id}`, provider: run.provider, model: run.model,
+    id: run.id, status: run.status, statusUrl: `/api/llm/job-entry-runs/${run.id}`, provider: run.provider, model: run.model, sourceMode: run.sourceMode,
     promptVersion: run.promptVersion, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
     application, cost: { amount: nanosToDecimal(run.costAmountNanos), unit: run.costUnit }, promptTokens: run.promptTokens,
     completionTokens: run.completionTokens, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt
