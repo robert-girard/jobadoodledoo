@@ -163,6 +163,17 @@ LLM_EVALUATION_CORPUS="data/llm-evaluation-corpus.json" \
 npm run evaluate:llm
 ```
 
+For a diagnostic comparison that includes disabled curated models and persists
+redacted timing/cost results plus a local HTML box-plot report, add
+`LLM_EVALUATION_INCLUDE_DISABLED=1` and
+`LLM_EVALUATION_OUTPUT=output/llm-benchmark.json`, then run:
+
+```bash
+LLM_BENCHMARK_INPUT=output/llm-benchmark.json \
+LLM_BENCHMARK_REPORT=output/llm-benchmark-report.html \
+npm run report:llm:benchmark
+```
+
 The evaluator reports only case IDs, release metrics, and aggregate
 token/cost metadata; it never prints URLs, page text, API keys, or model
 output. Without `LLM_EVALUATION_CORPUS`, it accepts `LLM_TEST_JOB_URL` for a

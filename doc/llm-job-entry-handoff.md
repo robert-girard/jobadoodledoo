@@ -30,10 +30,10 @@ submitted-URL retention, two distinct summaries, and source notes. It permits
 one repair request. Invalid output cannot create an application; normal
 application validation runs again before the SQLite write.
 
-Tuning recommendation: add human-readable descriptions to every JSON Schema
-property and a concise field map to the system prompt before the next
-prompt-version change. This removes ambiguity around officeFrequency and
-hiringNotes instead of relying mainly on field names.
+The v2 schema already has human-readable property descriptions and the system
+prompt has a concise field map. For a behavioral tuning change, create a new
+prompt version; do not overwrite the meaning of a version already represented
+in persisted runs or benchmark output.
 
 ## Architecture
 
@@ -69,6 +69,54 @@ disabled in v1.
 | Persistence/costs | [lib/database.js](../lib/database.js) |
 | HTTP/UI | [server.js](../server.js), [public/app.js](../public/app.js) |
 | Evaluation | [lib/llm/evaluation.js](../lib/llm/evaluation.js), [scripts/evaluate-llm-job-entry.js](../scripts/evaluate-llm-job-entry.js) |
+
+## Evaluation and tuning — resume here
+
+This document is the single entry point for the next context. The current
+baseline is in [the evaluation report](./llm-evaluation-run-2026-07-13.md), and
+the executable scoring logic is in `lib/llm/evaluation.js`.
+
+Each private corpus case has a public `jobLink` and optionally labels:
+
+- `expected.required`: exact normalized source facts such as `company` and
+  `role`;
+- `expected.sections`: minimum counts for independently reviewed `jobDetails`
+  sections; and
+- `expected.forbiddenPhrases`: claims that must not appear anywhere in output.
+
+The release gate requires local schema/quality validation, every labeled
+required field correct, submitted URL retained, at least 90% coverage of any
+labeled sections, and zero forbidden claims. A case without section labels
+scores section coverage as 1, so it must not be mistaken for a detailed
+factual-quality review.
+
+When more user-supplied URLs are available:
+
+1. Use the repository's `add-job-application` skill to add/enrich source
+   records; do not put private URLs or labels in tracked documentation.
+2. Run `npm run prepare:llm:review`, then manually confirm each fetched source
+   and curate a private `data/llm-evaluation-corpus.json` plus a separate
+   holdout file. Keep source types/page formats represented in both splits.
+3. Do not tune on the holdout. Target 15–30 source-verified evaluation cases
+   before comparing prompt variants.
+4. Run the redacted matrix with all curated models:
+
+   ```bash
+   LLM_LIVE_TEST=1 LLM_EVALUATION_INCLUDE_DISABLED=1 \
+   LLM_EVALUATION_CORPUS=data/llm-evaluation-corpus.json \
+   LLM_EVALUATION_OUTPUT=output/llm-benchmark.json \
+   npm run evaluate:llm
+   LLM_BENCHMARK_INPUT=output/llm-benchmark.json \
+   LLM_BENCHMARK_REPORT=output/llm-benchmark-report.html \
+   npm run report:llm:benchmark
+   ```
+
+   The ignored `output/` artifacts contain case IDs, timing, reported cost,
+   request/repair counts, scoring results, and box plots—but no URLs, prompts,
+   source pages, raw outputs, or credentials.
+5. For a prompt candidate, bump `PROMPT_VERSION`, run the identical matrix,
+   compare validity, labeled accuracy, cost, p50/p95 latency, and failure
+   modes, then run the holdout only for the selected candidate.
 
 ## Configuration
 
