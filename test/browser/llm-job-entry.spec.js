@@ -12,6 +12,7 @@ test("Settings exposes curated models and disabled URL entry explains setup", as
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "LLM-assisted entry" })).toBeVisible();
   await expect(page.getByLabel("OpenRouter model")).toContainText("Kimi K2.5");
+  await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
   await expect(page.getByText("Anthropic — coming later")).toBeVisible();
   await expect(page.getByText("OpenAI — coming later")).toBeVisible();
 
@@ -45,6 +46,21 @@ test("settings and URL entry controls remain usable at a mobile viewport", async
   await expect(page.getByRole("button", { name: "Create from URL" })).toBeVisible();
 });
 
+test("Settings saves the per-user maximum accepted run cost", async ({ page }) => {
+  await signIn(page);
+  let saved;
+  await page.route("**/api/llm/settings", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { ...saved, providers: [], availability: { available: false, reasons: [] } } });
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
+  await page.getByLabel("Maximum accepted run cost (USD)").fill("0.17");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => saved?.maxRunCostUsd).toBe("0.17");
+});
+
 test("URL entry polls a successful run once, clears session state, and renders its cost", async ({ page }) => {
   const generated = {
     id: "generated-1", dateApplied: "2026-07-13", source: "Example Careers", jobLink: "https://jobs.example.test/platform",
@@ -54,7 +70,7 @@ test("URL entry polls a successful run once, clears session state, and renders i
     llmGeneration: { provider: "openrouter", model: "z-ai/glm-5.2", cost: { amount: "0.00125", unit: "USD" } }
   };
   const settings = {
-    enabled: true, activeProvider: "openrouter", activeModel: "z-ai/glm-5.2", availability: { available: true, reasons: [] },
+    enabled: true, activeProvider: "openrouter", activeModel: "z-ai/glm-5.2", maxRunCostUsd: "0.25", availability: { available: true, reasons: [] },
     providers: [{ id: "openrouter", configured: true, keyHint: "cret", validationStatus: "valid", models: [{ id: "z-ai/glm-5.2", label: "GLM 5.2", available: true }] }]
   };
   let runPosts = 0;

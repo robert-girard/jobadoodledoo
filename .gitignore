@@ -4,9 +4,13 @@ output/
 test-results/
 playwright-report/
 .env
+.env.development
+.env.production
+.env.local
 node_modules/
 npm-debug.log*
 jobadoodledoo.sqlite
+jobadoodledoo.sqlite.bak
 applications_latest.json
 
 .terraform

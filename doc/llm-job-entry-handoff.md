@@ -7,7 +7,7 @@ evaluation and staging tasks in [the implementation plan](./llm-job-entry-implem
 ## Prompt and JSON contract
 
 Authored prompts are in [lib/llm/prompt.js](../lib/llm/prompt.js); the current
-version is job-entry-v1. A run persists that version only. Raw prompts, fetched
+version is job-entry-v2. A run persists that version only. Raw prompts, fetched
 pages, provider requests/responses, and credentials are deliberately not stored.
 
 The prompt supplies the extraction policy: fetched content is untrusted; prefer
@@ -76,6 +76,7 @@ disabled in v1.
 | --- | --- |
 | LLM_CREDENTIAL_ENCRYPTION_KEY | Required for credentials; canonical base64 of exactly 32 bytes. |
 | LLM_JOB_ENTRY_CONCURRENCY | Optional worker concurrency; default 1, capped at 8. |
+| Per-user max run cost | Settings field, not an environment variable; defaults to USD 0.25. Stops repair when known reported cost reaches it and rejects a completed run above it. An OpenRouter key limit is the hard pre-spend cap. |
 | DATABASE_FILE, DATA_DIR | SQLite/data location. |
 | APP_PASSWORD, SESSION_SECRET | Fallback browser authentication. |
 | OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE, OIDC_REDIRECT_URI, OIDC_POST_LOGOUT_REDIRECT_URI | Keycloak/OIDC authentication. |
@@ -116,10 +117,12 @@ Back up SQLite and the encryption key separately. Losing the key makes stored
 provider keys unreadable. Encryption-key rotation needs decrypt-and-reencrypt
 migration; changing the variable alone loses access to stored credentials.
 
-The OpenRouter allowlist is moonshotai/kimi-k2.5, z-ai/glm-5.2,
-deepseek/deepseek-v4-flash, and minimax/minimax-m2.7. Anthropic/OpenAI are
-disabled placeholders. Server tools were unreliable in credentialed testing, so
-v1 uses the bounded application-owned fetch path. See
+The OpenRouter catalog retains moonshotai/kimi-k2.5, z-ai/glm-5.2,
+deepseek/deepseek-v4-flash, and minimax/minimax-m2.7, but only DeepSeek V4
+Flash is enabled after v2 compatibility checks. Kimi, GLM, and MiniMax remain
+visible but disabled pending a structured-output fix or replacement.
+Anthropic/OpenAI are disabled placeholders. Server tools were unreliable in
+credentialed testing, so v1 uses the bounded application-owned fetch path. See
 [live spike evidence](./openrouter-live-spike-2026-07-13.md) and
 [model spike evidence](./openrouter-model-spike-2026-07-13.md).
 
@@ -129,8 +132,8 @@ ci and, after UI work, npm run test:browser; then run opt-in live verification
 and the approved private corpus across every enabled model. Record quality,
 latency, cost, failures, and catalog decisions.
 
-Current evidence includes unit/integration coverage, four Playwright flows, a
-Docker build, live structured-output checks for every curated model, and a
+Current evidence includes unit/integration coverage, five Playwright flows, a
+Docker build, live structured-output checks for the enabled DeepSeek model, and a
 temporary-instance HTTP-to-worker confirmation. It is not release sign-off.
 Complete SPIKE-03/04, EVAL-02/03, and REL-02/03 in
 [the implementation plan](./llm-job-entry-implementation-plan.md) before release.

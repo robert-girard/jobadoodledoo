@@ -19,6 +19,27 @@ Node app, stores data in SQLite, and supports OIDC login through Keycloak.
   path for automation.
 - Optional LLM-assisted URL entry through a user-owned OpenRouter API key.
 
+## Environment files
+
+Keep development and production configuration separate:
+
+- `.env.development` is used by `npm run dev`.
+- `.env.production` is used by `npm run start:production` and
+  `npm run docker:production`.
+- Docker Compose without an explicit `--env-file` continues to use `.env` for
+  backward compatibility.
+
+Copy the corresponding committed template first. Real environment files are
+ignored by Git and must never be committed:
+
+```bash
+cp .env.development.example .env.development
+cp .env.production.example .env.production
+```
+
+The development Keycloak client uses the loopback callback and must match the
+Keycloak client exactly. The production file must use the public HTTPS URL.
+
 ## Run Locally
 
 Password fallback, useful before Keycloak is available:
@@ -31,17 +52,11 @@ LLM_CREDENTIAL_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
 npm start
 ```
 
-OIDC mode with local placeholder values:
+OIDC development mode:
 
 ```bash
-DATABASE_FILE="./data/jobadoodledoo.sqlite" \
-OIDC_ISSUER="http://192.168.0.72:8081/realms/jobadoodledoo" \
-OIDC_CLIENT_ID="jobadoodledoo" \
-OIDC_AUDIENCE="jobadoodledoo" \
-OIDC_REDIRECT_URI="http://localhost:3000/" \
-OIDC_POST_LOGOUT_REDIRECT_URI="http://localhost:3000/" \
-AGENT_TOKEN="dev-agent-token" \
-AGENT_OWNER_USERNAME="robert" \
+cp .env.development.example .env.development
+# Edit .env.development with local-only values.
 npm run dev
 ```
 
@@ -49,7 +64,14 @@ Open <http://localhost:3000>.
 
 ## Docker Compose
 
-Create `.env`:
+Create `.env.production`:
+
+```bash
+cp .env.production.example .env.production
+# Edit .env.production; do not commit it.
+```
+
+It must include values such as:
 
 ```bash
 OIDC_ISSUER=https://auth.example.com/realms/jobadoodledoo
@@ -62,10 +84,10 @@ AGENT_OWNER_USERNAME=robert
 LLM_CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -base64 32)
 ```
 
-Start the app:
+Start the production-style Compose deployment:
 
 ```bash
-docker compose up -d --build
+npm run docker:production
 ```
 
 Expose port `3001` through NGINX Proxy Manager or Cloudflare Tunnel. Persisted
@@ -95,7 +117,10 @@ through separate secure mechanisms.
 
 Costs are stored exactly as OpenRouter-reported USD nano-units. The Settings
 view groups costs by model and status, including failed billable attempts. The
-app does not estimate OpenRouter costs.
+app does not estimate OpenRouter costs. Each user has a maximum accepted
+per-run cost, defaulting to $0.25. It prevents a validation repair after known
+reported cost reaches the budget and rejects a completed run above the budget;
+an OpenRouter API-key credit limit remains the hard provider-spend backstop.
 
 Authenticated LLM endpoints are:
 
@@ -139,6 +164,16 @@ The evaluator reports only case IDs, release metrics, and aggregate
 token/cost metadata; it never prints URLs, page text, API keys, or model
 output. Without `LLM_EVALUATION_CORPUS`, it accepts `LLM_TEST_JOB_URL` for a
 single contract-only case, not a factual-quality release evaluation.
+
+To create a reviewable local corpus draft from the approved legacy application
+export, run `npm run build:llm:corpus`. It writes an ignored
+`data/llm-evaluation-corpus.draft.json`; review every expected fact and reserve
+a holdout split before using it for release evaluation.
+
+To prepare only currently retrievable cases whose historical company and role
+still appear in fetched source text, run `npm run prepare:llm:review`. It
+writes `data/llm-evaluation-corpus.review.json` with conservative company/role
+expectations only; it is still a review input, not an approved release corpus.
 
 Completed LLM runs emit one JSON log event containing a hashed user identifier,
 provider/model, status, timing, token counts, cost, and an error code when

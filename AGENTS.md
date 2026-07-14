@@ -41,19 +41,17 @@ The current app is intentionally small:
 Development:
 
 ```bash
-APP_PASSWORD="test-password" \
-SESSION_SECRET="$(openssl rand -hex 32)" \
-AGENT_TOKEN="dev-agent-token" \
-AGENT_OWNER_USERNAME="robert" \
-DATABASE_FILE="./data/jobadoodledoo.sqlite" \
-PORT=3000 \
+cp .env.development.example .env.development
+# Fill in local-only values; never commit this file.
 npm run dev
 ```
 
 Production-like local Docker:
 
 ```bash
-docker compose up -d --build
+cp .env.production.example .env.production
+# Fill in production values; never commit this file.
+npm run docker:production
 ```
 
 Syntax checks:
@@ -95,7 +93,9 @@ curl -s http://127.0.0.1:3000/api/health
 - `LLM_JOB_ENTRY_CONCURRENCY`: optional, defaults to one persisted job-entry
   worker at a time.
 
-Do not add secrets to tracked files. Use `.env` locally for Docker Compose.
+Do not add secrets to tracked files. Use `.env.development` for local
+development and `.env.production` for the production-style Compose command.
+The legacy `.env` remains supported by direct Docker Compose.
 
 ## Data Model
 

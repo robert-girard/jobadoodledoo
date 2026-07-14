@@ -167,6 +167,8 @@
               <select id="llmProvider"><option value="">Select provider</option><option value="openrouter">OpenRouter</option></select>
             </label>
             <label>OpenRouter model<select id="llmModel"></select></label>
+            <label>Maximum accepted run cost (USD)<input id="llmMaxRunCostUsd" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" /></label>
+            <p class="status-message">The app stops before a repair once known reported cost reaches this budget. Use an OpenRouter key credit limit as the hard provider-spend backstop.</p>
             <button id="saveLlmSettings" type="button">Save settings</button>
             <p id="llmSettingsMessage" class="status-message" role="status"></p>
           </div>

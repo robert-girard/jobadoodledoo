@@ -22,9 +22,9 @@ they describe. Do not mark a phase complete until its listed exit criteria pass.
 | Current phase | Phase 5: live LLM verification, docs, and release |
 | Implementation owner | Codex |
 | Branch/PR | Working tree (not yet committed) |
-| Last completed task | DOC-03 feature implementation and tuning handoff report |
-| Current blockers | Curated factual-quality evaluation, provider billing/latency evidence, and staging/soak evidence; OpenRouter server tools were unreliable in the credentialed spike, so v1 uses the bounded application-owned fetch fallback |
-| Next task | Complete SPIKE-03/04 evidence, assemble and run the labeled evaluation corpus, then stage and soak |
+| Last completed task | REL-01 v2 local-staging HTTP-to-worker confirmation |
+| Current blockers | Convert the user-approved applications_latest.json into a reviewed private corpus, reconcile provider billing/latency evidence, resolve v2 structured-output regressions for disabled Kimi/GLM/MiniMax entries, and complete staging/soak evidence; OpenRouter server tools were unreliable in the credentialed spike, so v1 uses the bounded application-owned fetch fallback |
+| Next task | Review/split the viable corpus candidates, then evaluate the enabled DeepSeek model; separately investigate or replace disabled model entries before any re-enable |
 
 ### Checklist convention
 
@@ -325,7 +325,7 @@ successful run without adding LLM fields to manual form payloads:
     "runId": "uuid",
     "provider": "openrouter",
     "model": "exact/model-id",
-    "promptVersion": "job-entry-v1",
+    "promptVersion": "job-entry-v2",
     "cost": { "amount": "0.001234567", "unit": "USD" },
     "promptTokens": 1234,
     "completionTokens": 456,
@@ -540,7 +540,7 @@ show that provider-hosted fetch/search cannot meet the agreed quality threshold.
 
 ## 9. Extraction schema and prompt engineering
 
-Version every system prompt (`job-entry-v1`, then increment on behavioral
+Version every system prompt (`job-entry-v2`, then increment on behavioral
 changes) and persist the version on the run. Keep prompt text in a dedicated
 module and cover it with snapshot/contract tests.
 
@@ -1012,11 +1012,12 @@ key rotation, cancellation, draft review, and provider additions.
 - [x] **DEC-20** Approve the evaluation corpus and release quality threshold.
 - [x] **SPIKE-01** Query current OpenRouter model metadata and record exact IDs,
   deprecation dates, pricing, and support for tools/structured outputs.
-- [x] **SPIKE-02** Prove each proposed model can produce the strict extraction
+- [~] **SPIKE-02** Prove each proposed model can produce the strict extraction
   schema from bounded application-fetched content in one run or one repair;
-  server-tool compatibility failed and is not the selected v1 path. Kimi K2.5,
-  GLM 5.2, DeepSeek V4 Flash, and MiniMax M2.7 all passed observable fallback
-  contract checks; the unstructured Kimi K2.6 entry was replaced.
+  server-tool compatibility failed and is not the selected v1 path. All entries
+  passed the earlier v1 fallback check, but v2 checks left only DeepSeek V4
+  Flash enabled; Kimi K2.5, GLM 5.2, and MiniMax M2.7 are disabled pending a
+  compatible structured-output fix or replacement.
 - [~] **SPIKE-03** Verify fallback-generation usage cost and define the stored
   cost unit. The implementation stores returned OpenRouter generation cost in
   nano-USD; provider billing reconciliation remains outstanding.
@@ -1115,6 +1116,14 @@ provider at desktop/mobile sizes; manual entry is unchanged.
 
 - [x] **EVAL-01** Add opt-in live contract and curated-model evaluation scripts
   with ignored private input files.
+- [~] **EVAL-01A** Convert the user-approved applications_latest.json into a
+  reviewed private labeled corpus; verify source facts and reserve a holdout
+  set before running factual-quality evaluation. A no-spend retrieval preflight
+  found four viable title/company candidates; see
+  `doc/llm-evaluation-corpus-preflight-2026-07-13.md`.
+- [x] **BUD-01** Add and test the requested per-user run-cost budget (default
+  $0.25), including clear user-facing semantics and a hard stop before any
+  further repair request when the known reported cost reaches the budget.
 - [ ] **EVAL-02** Run every curated model against the approved corpus and compare
   factual quality with the current external harness.
 - [ ] **EVAL-03** Tune prompt/limits/catalog until DEC-20 thresholds pass; record

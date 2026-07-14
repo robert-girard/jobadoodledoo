@@ -34,17 +34,19 @@ test("credential encryption key must be a canonical base64 32-byte secret", () =
   assert.throws(() => encryptionKeyFromEnv({ LLM_CREDENTIAL_ENCRYPTION_KEY: "short" }), /32-byte/);
 });
 
-test("catalog pins one available structured-output model for each requested family", () => {
+test("catalog retains requested families and enables only v2-verified structured-output models", () => {
   assert.deepEqual(OPENROUTER_MODELS.map((model) => model.family), ["Kimi", "GLM", "DeepSeek", "MiniMax"]);
+  assert.deepEqual(OPENROUTER_MODELS.filter((model) => model.available).map((model) => model.id), ["deepseek/deepseek-v4-flash"]);
   for (const model of OPENROUTER_MODELS) assert.equal(getModel("openrouter", model.id), model);
   assert.equal(getModel("anthropic", OPENROUTER_MODELS[0].id), null);
 });
 
 test("settings validates catalog membership and reports deterministic setup gaps", () => {
-  const selected = { enabled: true, activeProvider: "openrouter", activeModel: OPENROUTER_MODELS[0].id };
+  const selected = { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash", maxRunCostUsd: "0.25" };
   assert.deepEqual(validateSettings(selected), selected);
   assert.throws(() => validateSettings({ ...selected, activeModel: "untrusted/model" }), /does not belong/);
   assert.throws(() => validateSettings({ ...selected, activeProvider: "openai" }), /unavailable provider/);
+  assert.throws(() => validateSettings({ ...selected, maxRunCostUsd: "0" }), /cost budget/);
 
   const missing = availability({ enabled: false, activeProvider: "", activeModel: "" }, null, false);
   assert.deepEqual(missing.reasons.map((item) => item.code), [
@@ -83,8 +85,9 @@ test("OpenRouter credential validation maps safe provider states", async () => {
 test("extraction schema and quality gate reject incomplete or untrusted output", () => {
   const schema = extractionJsonSchema();
   assert.equal(schema.strict, true);
-  assert.equal(PROMPT_VERSION, "job-entry-v1");
+  assert.equal(PROMPT_VERSION, "job-entry-v2");
   assert.match(systemPrompt(), /untrusted data/);
+  assert.match(schema.schema.properties.officeFrequency.description, /office attendance/);
   const payload = {
     source: "LinkedIn", jobLink: "https://example.test/jobs/1", sourceUrls: ["https://example.test/jobs/1"],
     company: "Example", companySite: "", role: "Engineer", salary: "", workMode: "unknown", officeFrequency: "",

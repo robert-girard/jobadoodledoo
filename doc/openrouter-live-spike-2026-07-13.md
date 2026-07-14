@@ -23,6 +23,19 @@ posting. It did not create an application record or retain page content.
   is the maximum observed latency so far.
 - `minimax/minimax-m3` and `minimax/minimax-m2.7` were unavailable through the
   server-tool path; only M2.7 passed through the fallback path.
+- After the v2 prompt/schema-description update, a bounded DeepSeek V4 Flash
+  check against a retrievable LinkedIn candidate returned valid structured
+  output with one request/source URL, 4,019 prompt tokens, 1,987 completion
+  tokens, and reported USD 0.001101047. This refreshes only a contract check;
+  it is not factual-quality evaluation.
+- The same v2 check did not yield parseable structured output for Kimi K2.5,
+  GLM 5.2, or MiniMax M2.7. Those catalog entries are therefore disabled rather
+  than offered to users; this is a compatibility regression from the earlier
+  v1 check, not evidence that they are permanently unsuitable.
+- A follow-up GLM 5.2 check removed every JSON Schema description annotation
+  while preserving the v2 prompt, strict schema shape, and source page. It
+  still returned invalid structured output, so descriptions are not the
+  identified cause of the v2 GLM failure.
 
 This is a compatibility spike, not the curated factual-quality evaluation.
 LinkedIn blocking behavior, complete latency/cost distributions, provider
@@ -39,3 +52,14 @@ the expected generation metadata, and recorded USD 0.0009646 (2,762 prompt and
 2,064 completion tokens). The run took about 62 seconds, within the v1
 90-second provider limit. The temporary database, session, credential, and
 server were removed after inspection.
+
+## v2 local-staging confirmation
+
+After the v2 prompt/schema-description update and per-user USD 0.25 budget
+addition, a second isolated local-staging run completed through the real HTTP
+settings, credential, run, worker, application, and cost APIs. DeepSeek V4
+Flash created exactly one temporary application with prompt version job-entry-v2
+and reported USD 0.00095942 (3,755 prompt, 1,549 completion, 5,304 total
+tokens) in about 54 seconds. The run did not invoke repair, remained below the
+configured budget, and emitted only the redacted structured log event. The
+temporary server/database/session/credential artifacts were removed.
