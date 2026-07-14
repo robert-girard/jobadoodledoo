@@ -76,6 +76,14 @@ This document is the single entry point for the next context. The current
 baseline is in [the evaluation report](./llm-evaluation-run-2026-07-13.md), and
 the executable scoring logic is in `lib/llm/evaluation.js`.
 
+Current corpus state: the approved evaluation split has three cases and one
+holdout. `data/llm-evaluation-corpus.candidates.json` is an ignored private
+review input containing seven additional source-verifiable roles supplied on
+2026-07-14, with board mirrors grouped by role. It is not evaluator input yet:
+re-check the live source facts, add independently reviewed section/forbidden
+labels where possible, and allocate cases to evaluation versus holdout before
+copying them into `data/llm-evaluation-corpus.json`.
+
 Each private corpus case has a public `jobLink` and optionally labels:
 
 - `expected.required`: exact normalized source facts such as `company` and
