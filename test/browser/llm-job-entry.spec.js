@@ -20,8 +20,9 @@ test("Settings exposes curated models and disabled URL entry explains setup", as
   await page.getByRole("button", { name: /Quick add/ }).click();
   await page.getByRole("tab", { name: "Manual entry" }).press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Add via URL" })).toBeFocused();
-  await expect(page.getByText("LLM-assisted entry is disabled. Enable it in Settings.")).toBeVisible();
+  await expect(page.locator("#llmAvailability")).toContainText("LLM-assisted entry is disabled. Enable it in Settings.");
   await expect(page.getByRole("button", { name: "Create from URL" })).toBeDisabled();
+  await expect(page.getByText(/Cannot create from URL: LLM-assisted entry is disabled/)).toBeVisible();
 });
 
 test("manual entry remains usable alongside the URL tab", async ({ page }) => {
@@ -64,7 +65,7 @@ test("Settings saves the per-user run cost and duration limits", async ({ page }
   await expect.poll(() => saved?.maxRunDurationSeconds).toBe("45");
 });
 
-test("URL entry polls a successful run once, clears session state, and renders its cost", async ({ page }) => {
+test("URL entry falls back when randomUUID is unavailable, polls once, and renders its cost", async ({ page }) => {
   const generated = {
     id: "generated-1", dateApplied: "2026-07-13", source: "Example Careers", jobLink: "https://jobs.example.test/platform",
     sourceUrls: ["https://jobs.example.test/platform"], company: "Example Co", companySite: "", role: "Platform Engineer", salary: "",
@@ -77,6 +78,8 @@ test("URL entry polls a successful run once, clears session state, and renders i
     providers: [{ id: "openrouter", configured: true, keyHint: "cret", validationStatus: "valid", models: [{ id: "z-ai/glm-5.2", label: "GLM 5.2", available: true }] }]
   };
   let runPosts = 0;
+  let submitted;
+  await page.addInitScript(() => Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: undefined }));
   await signIn(page);
   await page.route("**/api/llm/settings", (route) => route.fulfill({ json: settings }));
   await page.route("**/api/llm/costs", (route) => route.fulfill({ json: { groups: [] } }));
@@ -84,6 +87,7 @@ test("URL entry polls a successful run once, clears session state, and renders i
   await page.route("**/api/llm/job-entry-runs**", async (route) => {
     if (route.request().method() === "POST") {
       runPosts += 1;
+      submitted = route.request().postDataJSON();
       return route.fulfill({ status: 202, json: { run: { id: "run-1" } } });
     }
     return route.fulfill({ json: { run: { id: "run-1", status: "succeeded", cost: { amount: "0.00125", unit: "USD" }, application: generated, warnings: [] } } });
@@ -101,5 +105,6 @@ test("URL entry polls a successful run once, clears session state, and renders i
   await expect(page.getByText("Generated with openrouter / z-ai/glm-5.2 — 0.00125 USD")).toBeVisible();
   await expect(page.getByLabel("Job URL")).toHaveValue("");
   expect(runPosts).toBe(1);
+  expect(submitted.idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i);
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("jobadoodledoo-llm-run"))).toBeNull();
 });

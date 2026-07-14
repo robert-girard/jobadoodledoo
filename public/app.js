@@ -196,7 +196,13 @@ function renderLlmAvailability() {
     ? "Ready to extract a job posting. Provider costs vary by listing."
     : `${availability.reasons.map((reason) => `<p>${escapeHtml(reason.message)} <button type="button" class="inline-link" data-open-settings>Settings</button></p>`).join("")}`;
   message.querySelectorAll("[data-open-settings]").forEach((button) => button.addEventListener("click", () => showView("settings")));
-  $("urlSubmitButton").disabled = !availability.available || Boolean(state.activeRunId);
+  const submit = $("urlSubmitButton");
+  const unavailable = !availability.available;
+  submit.disabled = unavailable || Boolean(state.activeRunId);
+  const failureMessage = unavailable ? `Cannot create from URL: ${availability.reasons.map((reason) => reason.message).join(" ")}` : "";
+  submit.title = failureMessage;
+  if (unavailable && !state.activeRunId) $("urlEntryMessage").textContent = failureMessage;
+  else if ($("urlEntryMessage").textContent.startsWith("Cannot create from URL:")) $("urlEntryMessage").textContent = "";
 }
 
 function renderLlmCosts(groups) {
@@ -614,11 +620,13 @@ async function removeOpenrouterKey() {
 
 async function submitUrlEntry() {
   if (!state.llmSettings?.availability?.available || state.activeRunId) return;
-  const payload = { jobLink: $("llmJobLink").value.trim(), dateApplied: $("llmDateApplied").value, status: $("llmStatus").value, idempotencyKey: crypto.randomUUID() };
+  const payload = { jobLink: $("llmJobLink").value.trim(), dateApplied: $("llmDateApplied").value, status: $("llmStatus").value };
   if (!payload.jobLink || !payload.dateApplied) {
     $("urlEntryMessage").textContent = "Job URL and date applied are required.";
     return;
   }
+  try { payload.idempotencyKey = createIdempotencyKey(); }
+  catch (error) { $("urlEntryMessage").textContent = error.message; return; }
   $("urlEntryMessage").textContent = "Queueing job entry...";
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
@@ -627,6 +635,16 @@ async function submitUrlEntry() {
     renderLlmAvailability();
     await pollLlmRun(data.run.id);
   } catch (error) { $("urlEntryMessage").textContent = error.message; }
+}
+
+function createIdempotencyKey() {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  if (typeof globalThis.crypto?.getRandomValues !== "function") throw new Error("This browser cannot create a secure request ID. Use a current browser or a secure localhost context.");
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 async function pollLlmRun(id) {

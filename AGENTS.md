@@ -46,6 +46,15 @@ cp .env.development.example .env.development
 npm run dev
 ```
 
+Password-only local staging (run on the same computer as the browser):
+
+```bash
+cp .env.local-staging.example .env.local-staging
+# Replace APP_PASSWORD and SESSION_SECRET; use: openssl rand -hex 32
+# Replace LLM_CREDENTIAL_ENCRYPTION_KEY; use: openssl rand -base64 32
+npm run start:local-staging
+```
+
 Production-like local Docker:
 
 ```bash
@@ -93,8 +102,9 @@ curl -s http://127.0.0.1:3000/api/health
 - `LLM_JOB_ENTRY_CONCURRENCY`: optional, defaults to one persisted job-entry
   worker at a time.
 
-Do not add secrets to tracked files. Use `.env.development` for local
-development and `.env.production` for the production-style Compose command.
+Do not add secrets to tracked files. Use `.env.development` for OIDC local
+development, `.env.local-staging` for password-only local browser staging, and
+`.env.production` for the production-style Compose command.
 The legacy `.env` remains supported by direct Docker Compose.
 
 ## Data Model

@@ -7,6 +7,7 @@ playwright-report/
 .env.development
 .env.production
 .env.local
+.env.local-staging
 node_modules/
 npm-debug.log*
 jobadoodledoo.sqlite

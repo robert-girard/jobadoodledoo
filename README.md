@@ -24,6 +24,8 @@ Node app, stores data in SQLite, and supports OIDC login through Keycloak.
 Keep development and production configuration separate:
 
 - `.env.development` is used by `npm run dev`.
+- `.env.local-staging` is used by `npm run start:local-staging` for password-only
+  staging on the same computer as the browser.
 - `.env.production` is used by `npm run start:production` and
   `npm run docker:production`.
 - Docker Compose without an explicit `--env-file` continues to use `.env` for
@@ -34,6 +36,7 @@ ignored by Git and must never be committed:
 
 ```bash
 cp .env.development.example .env.development
+cp .env.local-staging.example .env.local-staging
 cp .env.production.example .env.production
 ```
 
@@ -52,6 +55,23 @@ LLM_CREDENTIAL_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
 npm start
 ```
 
+Password-only local staging, with a separate database and no Keycloak, HTTPS,
+proxy, or SSH tunnel, is intended for running the app on the same computer as
+the browser:
+
+```bash
+cp .env.local-staging.example .env.local-staging
+# Edit APP_PASSWORD. Replace SESSION_SECRET with: openssl rand -hex 32
+# Replace LLM_CREDENTIAL_ENCRYPTION_KEY with: openssl rand -base64 32
+npm run start:local-staging
+```
+
+Then open <http://localhost:3000>. Do not use the template placeholders as real
+credentials, and do not copy this file to a remote host expecting your browser's
+`localhost` to reach it. This local command uses Node watch mode and restarts
+the server when server-side files change; refresh the browser to load changes
+to files under `public/`.
+
 OIDC development mode:
 
 ```bash
@@ -59,6 +79,9 @@ cp .env.development.example .env.development
 # Edit .env.development with local-only values.
 npm run dev
 ```
+
+This command also uses Node watch mode. Refresh the browser after frontend
+changes under `public/`.
 
 Open <http://localhost:3000>.
 
