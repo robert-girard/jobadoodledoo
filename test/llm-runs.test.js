@@ -133,6 +133,17 @@ test("invalid provider output records a failed run and creates no application", 
   });
 });
 
+test("unexpected failures expose a safe processing stage without raw details", async () => {
+  await withService(async ({ db, user }) => {
+    const service = createRunService({ database: { ...database, db }, env, pageFetcher, schedule: () => {}, provider: { extractJob: async () => { throw new Error("provider raw response: secret source content"); } } });
+    const result = service.enqueue({ userId: user.id, jobLink: "https://jobs.example.test/stage", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "78787878-7878-4878-8878-787878787878" });
+    await service.processOne();
+    const run = database.getLlmRun(db, user.id, result.run.id);
+    assert.equal(run.errorCode, "EXTRACT_FAILED");
+    assert.equal(run.errorMessage, "Job entry processing failed");
+  });
+});
+
 test("whole-run duration limit aborts before extraction and creates no application", async () => {
   await withService(async ({ db, user }) => {
     const service = createRunService({

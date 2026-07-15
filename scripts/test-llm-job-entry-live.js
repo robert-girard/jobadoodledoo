@@ -14,7 +14,9 @@ async function main() {
   const model = getModel("openrouter", requestedModel);
   if (!model) return fail("LLM_TEST_MODEL must be one of the curated OpenRouter IDs.");
 
-  const checked = await runLiveExtraction({ apiKey, jobLink, modelId: model.id });
+  const sourceMode = process.env.LLM_TEST_SOURCE_MODE || "fetched";
+  const sourceText = sourceMode === "user_pasted" && process.env.LLM_TEST_SOURCE_FILE ? require("node:fs").readFileSync(process.env.LLM_TEST_SOURCE_FILE, "utf8") : undefined;
+  const checked = await runLiveExtraction({ apiKey, jobLink, modelId: model.id, sourceMode, sourceText });
   if (!checked.validation.valid) return fail(`Live result did not satisfy the local schema/quality gate: ${checked.validation.errors.join("; ")}; response shape: ${checked.result.contentShape || "unknown"}`);
   if (!(checked.result.providerRequestIds || []).length) return fail("Live result did not include a provider request ID.");
   if (!Array.isArray(checked.result.sourceUrls) || !checked.result.sourceUrls.length) return fail("Live result did not retain a source URL.");
@@ -22,15 +24,16 @@ async function main() {
   console.log(JSON.stringify({ ok: true, model: model.id, requestIds: checked.result.providerRequestIds.length, sourceUrls: checked.result.sourceUrls.length, usage: { promptTokens: checked.result.usage?.promptTokens, completionTokens: checked.result.usage?.completionTokens, totalTokens: checked.result.usage?.totalTokens, cost: checked.result.usage?.cost } }));
 }
 
-async function runLiveExtraction({ apiKey, jobLink, modelId }) {
+async function runLiveExtraction({ apiKey, jobLink, modelId, sourceMode = "fetched", sourceText }) {
   const startedAt = performance.now();
   let fetchedAt = null;
   try {
-    const page = await fetchPublicJobPage(jobLink);
+    if (!["fetched", "user_pasted"].includes(sourceMode)) throw new Error("sourceMode must be fetched or user_pasted");
+    const content = sourceMode === "user_pasted" ? normalizedPastedSource(sourceText) : (await fetchPublicJobPage(jobLink)).content;
     fetchedAt = performance.now();
     const result = await extractJob({
       apiKey, modelId, prompt: { system: systemPrompt(), user: userPrompt({ jobLink }) }, schema: extractionJsonSchema(),
-      limits: { jobLink, maxCompletionTokens: 2_000, timeoutMs: 60_000 }, sourceContent: page.content
+      limits: { jobLink, maxCompletionTokens: 2_000, timeoutMs: 60_000 }, sourceContent: content, sourceMode
     });
     const finishedAt = performance.now();
     const validation = validateExtraction(result.payload, jobLink);
@@ -40,6 +43,12 @@ async function runLiveExtraction({ apiKey, jobLink, modelId }) {
     error.timings = { acquisitionMs: fetchedAt === null ? null : rounded(fetchedAt - startedAt), providerMs: fetchedAt === null ? null : rounded(finishedAt - fetchedAt), totalMs: rounded(finishedAt - startedAt) };
     throw error;
   }
+}
+
+function normalizedPastedSource(value) {
+  const content = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
+  if (!content || content.length > 80_000) throw new Error("user_pasted evaluation needs sourceText of at most 80,000 characters");
+  return content;
 }
 
 function rounded(value) { return Math.round(value); }

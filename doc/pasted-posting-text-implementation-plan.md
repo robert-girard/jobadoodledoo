@@ -151,4 +151,8 @@ cases across both modes.
 - [x] Add pasted-text UI and actionable feedback.
 - [x] Add unit, API, worker, and Playwright coverage.
 - [x] Update README, AGENTS.md, and LLM handoff.
-- [ ] Run syntax, full tests, browser tests, and a manual local-staging smoke.
+- [x] Run syntax, full tests, browser tests, and a local-staging smoke. The
+  staging smoke reached the encrypted pasted-source worker and did not return
+  raw source text; provider-output repair behavior is covered by automated
+  tests. Keep collecting real posting samples before treating it as release
+  evidence.
