@@ -1,0 +1,48 @@
+name: Container cleanup
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  packages: write
+
+jobs:
+  cleanup:
+    name: Delete expired container versions
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete versions older than 14 days
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          PACKAGE="${REPOSITORY#*/}"
+          owner_type="$(gh api "/users/${OWNER}" --jq .type)"
+          if [ "$owner_type" = "Organization" ]; then
+            endpoint="/orgs/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100"
+          else
+            endpoint="/user/packages/container/${PACKAGE}/versions?per_page=100"
+          fi
+
+          cutoff="$(date --date='14 days ago' --utc +%Y-%m-%dT%H:%M:%SZ)"
+          gh api --paginate --slurp "$endpoint" > versions.json
+
+          # Keep the five newest versions as a rollback buffer, even if they
+          # are older than the retention period.
+          jq -r --arg cutoff "$cutoff" '
+            flatten | sort_by(.created_at) | reverse
+            | to_entries[]
+            | select(.key >= 5 and .value.created_at < $cutoff)
+            | .value.id
+          ' versions.json |
+          while read -r version_id; do
+            [ -n "$version_id" ] || continue
+            echo "Deleting expired container version ${version_id}"
+            gh api --method DELETE "${endpoint%%\?*}/${version_id}"
+          done
