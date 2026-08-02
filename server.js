@@ -28,6 +28,7 @@ const databaseRepository = require("./lib/database");
 const { encryptionKeyFromEnv, encryptCredential, keyHint } = require("./lib/llm/credential-crypto");
 const { publicSettings, validateSettings } = require("./lib/llm/settings-service");
 const { validateCredential } = require("./lib/llm/providers/openrouter");
+const { validateCredential: validateOpenAiCredential } = require("./lib/llm/providers/openai");
 const { createRunService, nanosToDecimal } = require("./lib/llm/run-service");
 const {
   findApplicationByUrls,
@@ -52,6 +53,7 @@ const sessions = new Map();
 let db;
 let llmRunService;
 let openRouterCredentialValidator = validateCredential;
+let openAiCredentialValidator = validateOpenAiCredential;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -195,6 +197,10 @@ function setOpenRouterCredentialValidator(nextValidator) {
   openRouterCredentialValidator = nextValidator || validateCredential;
 }
 
+function setOpenAiCredentialValidator(nextValidator) {
+  openAiCredentialValidator = nextValidator || validateOpenAiCredential;
+}
+
 function ensureLocalUser() {
   const username = process.env.LOCAL_USER_USERNAME || "robert";
   return upsertUser(getDb(), {
@@ -324,15 +330,19 @@ async function handleApi(req, res) {
     return send(res, 200, getLlmSettingsResponse(context.user.id));
   }
 
-  if (url.pathname === "/api/llm/providers/openrouter/credential" && req.method === "PUT") {
+  const credentialMatch = url.pathname.match(/^\/api\/llm\/providers\/([^/]+)\/credential$/);
+  if (credentialMatch && req.method === "PUT") {
+    const provider = credentialMatch[1];
+    const validator = provider === "openrouter" ? openRouterCredentialValidator : provider === "openai" ? openAiCredentialValidator : null;
+    if (!validator) return send(res, 404, { error: "Unknown LLM provider" });
     const body = await readJson(req);
     const apiKey = String(body.apiKey || "").trim();
     if (!apiKey) return send(res, 400, { error: "apiKey is required" });
     const key = encryptionKeyFromEnv();
     if (!key) return send(res, 503, { error: "LLM credential encryption is not configured by this server." });
-    const validation = await openRouterCredentialValidator({ apiKey });
-    saveProviderCredential(getDb(), context.user.id, "openrouter", {
-      encrypted_api_key: encryptCredential(apiKey, { userId: context.user.id, provider: "openrouter", key }),
+    const validation = await validator({ apiKey });
+    saveProviderCredential(getDb(), context.user.id, provider, {
+      encrypted_api_key: encryptCredential(apiKey, { userId: context.user.id, provider, key }),
       key_hint: keyHint(apiKey),
       validation_status: validation.status,
       validated_at: validation.validatedAt
@@ -340,10 +350,12 @@ async function handleApi(req, res) {
     return send(res, 200, getLlmSettingsResponse(context.user.id));
   }
 
-  if (url.pathname === "/api/llm/providers/openrouter/credential" && req.method === "DELETE") {
-    deleteProviderCredential(getDb(), context.user.id, "openrouter");
+  if (credentialMatch && req.method === "DELETE") {
+    const provider = credentialMatch[1];
+    if (!["openrouter", "openai"].includes(provider)) return send(res, 404, { error: "Unknown LLM provider" });
+    deleteProviderCredential(getDb(), context.user.id, provider);
     const settings = getUserSettings(getDb(), context.user.id);
-    if (settings.llm?.activeProvider === "openrouter") updateUserSettings(getDb(), context.user.id, { llm: { activeProvider: "", activeModel: "" } });
+    if (settings.llm?.activeProvider === provider) updateUserSettings(getDb(), context.user.id, { llm: { activeProvider: "", activeModel: "" } });
     return send(res, 204, "");
   }
 
@@ -401,14 +413,18 @@ function getLlmSettingsResponse(userId) {
   } catch {
     encryptionAvailable = false;
   }
-  return publicSettings(getUserSettings(getDb(), userId), getProviderCredential(getDb(), userId, "openrouter"), encryptionAvailable);
+  const settings = getUserSettings(getDb(), userId);
+  return publicSettings(settings, {
+    openrouter: getProviderCredential(getDb(), userId, "openrouter"),
+    openai: getProviderCredential(getDb(), userId, "openai")
+  }, encryptionAvailable);
 }
 
 function publicRun(userId, run) {
   const application = run.applicationId ? getApplicationForRun(userId, run.applicationId) : null;
   return {
     id: run.id, status: run.status, statusUrl: `/api/llm/job-entry-runs/${run.id}`, provider: run.provider, model: run.model, sourceMode: run.sourceMode,
-    promptVersion: run.promptVersion, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
+    promptVersion: run.promptVersion, reasoningEffort: run.reasoningEffort, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
     application, cost: { amount: nanosToDecimal(run.costAmountNanos), unit: run.costUnit }, promptTokens: run.promptTokens,
     completionTokens: run.completionTokens, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt
   };
@@ -552,5 +568,6 @@ module.exports = {
   getDb,
   setDatabase,
   setLlmRunService,
-  setOpenRouterCredentialValidator
+  setOpenRouterCredentialValidator,
+  setOpenAiCredentialValidator
 };

@@ -206,12 +206,16 @@ SQLite database manually.
 `/api/llm/*` routes require browser authentication and are always scoped to the
 authenticated user. API keys are encrypted at rest, never returned by settings
 responses, and may only be submitted to the credential endpoint. URL entry
-runs persist status, source URLs, provider/model, prompt version, token usage,
+runs persist status, source URLs, provider/model, reasoning effort, prompt version, token usage,
 and USD nano-unit cost. `user_pasted` runs additionally hold the raw posting
 text only in the encrypted, user/run-bound `llm_job_entry_run_sources` table
 while queued or running. Delete that temporary row at every terminal outcome,
 including restart-interrupted runs; never return or log the raw text. Never use
-`AGENT_TOKEN` or the external agent endpoint for in-process LLM entry.
+`AGENT_TOKEN` or the external agent endpoint for in-process LLM entry. The
+curated providers are OpenRouter and OpenAI; OpenAI uses the Responses API and
+maps the UI's `max` thinking level to the API's `xhigh` effort. OpenAI token
+usage is retained, but USD cost is not estimated when the provider does not
+report it.
 
 Normal tests must not call OpenRouter. `npm run test:llm:live` is an explicit
 opt-in command requiring `LLM_LIVE_TEST=1`,

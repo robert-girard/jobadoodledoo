@@ -180,9 +180,10 @@
           <div class="settings-card">
             <label class="toggle-label"><input id="llmEnabled" type="checkbox" /> Enable LLM-assisted entry</label>
             <label>Active provider
-              <select id="llmProvider"><option value="">Select provider</option><option value="openrouter">OpenRouter</option></select>
+              <select id="llmProvider"><option value="">Select provider</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option></select>
             </label>
-            <label>OpenRouter model<select id="llmModel"></select></label>
+            <label>Model<select id="llmModel"></select></label>
+            <label>Thinking level<select id="llmReasoningEffort"><option value="none">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Maximum</option></select></label>
             <label>Maximum accepted run cost (USD)<input id="llmMaxRunCostUsd" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" /></label>
             <label>Maximum run duration (seconds)<input id="llmMaxRunDurationSeconds" type="number" min="5" max="120" step="1" inputmode="numeric" /></label>
             <p class="status-message">The run is cancelled if its whole-job time limit expires, including source fetch and repair. The app stops before a repair once known reported cost reaches this budget. Use an OpenRouter key credit limit as the hard provider-spend backstop.</p>
@@ -190,13 +191,12 @@
             <p id="llmSettingsMessage" class="status-message" role="status"></p>
           </div>
           <div class="settings-card">
-            <h3>OpenRouter API key</h3>
+            <h3 id="llmCredentialTitle">Provider API key</h3>
             <p id="openrouterCredentialStatus" class="status-message"></p>
             <label>New or replacement key<input id="openrouterKey" type="password" autocomplete="new-password" /></label>
             <div class="form-actions"><button id="saveOpenrouterKey" type="button">Save and validate key</button><button id="removeOpenrouterKey" type="button" class="secondary">Remove key</button></div>
           </div>
           <fieldset class="settings-card coming-soon" disabled><legend>Anthropic — coming later</legend><input type="password" aria-label="Anthropic API key unavailable" /></fieldset>
-          <fieldset class="settings-card coming-soon" disabled><legend>OpenAI — coming later</legend><input type="password" aria-label="OpenAI API key unavailable" /></fieldset>
           <section class="settings-card"><h3>LLM cost totals</h3><div id="llmCosts" class="cost-list">No recorded LLM costs.</div></section>
         </section>
       </section>

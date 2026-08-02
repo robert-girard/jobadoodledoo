@@ -17,7 +17,7 @@ Node app, stores data in SQLite, and supports OIDC login through Keycloak.
 - SQLite persistence with a JSON migration command.
 - Temporary single-owner agent bridge, with a planned admin-managed API token
   path for automation.
-- Optional LLM-assisted URL entry through a user-owned OpenRouter API key.
+- Optional LLM-assisted URL entry through a user-owned OpenRouter or OpenAI API key.
 
 ## Environment files
 
@@ -130,8 +130,9 @@ openssl rand -base64 32
 `LLM_JOB_ENTRY_CONCURRENCY` is optional and defaults to `1`; values above `8`
 are capped to keep the single-instance SQLite worker bounded.
 
-After signing in, open **Settings**, save and validate an OpenRouter API key,
-choose a curated model, and enable LLM-assisted entry. **Add via URL** queues a
+After signing in, open **Settings**, choose OpenRouter or OpenAI, save and
+validate that provider's API key, choose a curated model and thinking level,
+and enable LLM-assisted entry. **Add via URL** queues a
 job-entry run from the server-retrieved public page. **Paste posting text** is
 the user-mediated fallback for pages blocked from server retrieval or rendered
 only in the browser: provide the public URL and text you can already see. It
@@ -153,9 +154,10 @@ source payloads unreadable; users must replace the key and any affected run
 will fail safely. Back up the database and encryption key through separate
 secure mechanisms.
 
-Costs are stored exactly as OpenRouter-reported USD nano-units. The Settings
-view groups costs by model and status, including failed billable attempts. The
-app does not estimate OpenRouter costs. Each user has a maximum accepted
+Costs are stored as provider-reported USD nano-units when available. OpenAI
+reports token usage but not a per-request USD amount through this integration,
+so OpenAI runs retain token counts and do not estimate spend. The Settings
+view groups costs by provider, model and status, including failed billable attempts. Each user has a maximum accepted
 per-run cost, defaulting to $0.25. It prevents a validation repair after known
 reported cost reaches the budget and rejects a completed run above the budget;
 an OpenRouter API-key credit limit remains the hard provider-spend backstop.
@@ -166,7 +168,7 @@ timed-out run creates no application.
 Authenticated LLM endpoints are:
 
 - `GET` / `PUT` `/api/llm/settings`
-- `PUT` / `DELETE` `/api/llm/providers/openrouter/credential`
+- `PUT` / `DELETE` `/api/llm/providers/:provider/credential` (`openrouter` or `openai`)
 - `POST` `/api/llm/job-entry-runs`, `GET` `/api/llm/job-entry-runs/:id`
 - `GET` `/api/llm/costs`
 

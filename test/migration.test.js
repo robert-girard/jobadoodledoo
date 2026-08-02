@@ -113,7 +113,7 @@ test("opening a migration-1 database preserves legacy applications and applies a
 
     const db = openDatabase(databaseFile);
     try {
-      assert.deepEqual(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version), [1, 2, 3, 4]);
+      assert.deepEqual(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version), [1, 2, 3, 4, 5]);
       const user = findUser(db, { issuer: "issuer", subject: "subject" });
       assert.equal(listApplications(db, user.id)[0].company, "Legacy Co");
       assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'llm_job_entry_runs'").get().name, "llm_job_entry_runs");

@@ -11,10 +11,13 @@ test("Settings exposes curated models and disabled URL entry explains setup", as
   await signIn(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "LLM-assisted entry" })).toBeVisible();
-  await expect(page.getByLabel("OpenRouter model")).toContainText("Kimi K2.5");
+  await expect(page.getByLabel("Model")).toContainText("Kimi K2.5");
   await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
   await expect(page.getByText("Anthropic — coming later")).toBeVisible();
-  await expect(page.getByText("OpenAI — coming later")).toBeVisible();
+  await expect(page.getByLabel("Active provider")).toContainText("OpenAI");
+  await page.getByLabel("Active provider").selectOption("openai");
+  await expect(page.getByLabel("Model")).toContainText("GPT 5.6 Luna");
+  await page.getByLabel("Active provider").selectOption("openrouter");
 
   await page.getByRole("button", { name: "Applications" }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
