@@ -1,7 +1,7 @@
 # LLM-Assisted Job Entry: implementation and tuning handoff
 
-Last updated: 2026-07-13  
-Status: implemented in the working tree; release remains gated by factual
+Last updated: 2026-07-14
+Status: URL and pasted-text entry are implemented in the working tree; release remains gated by factual
 evaluation and staging tasks in [the implementation plan](./llm-job-entry-implementation-plan.md).
 
 ## Prompt and JSON contract
@@ -41,13 +41,18 @@ in persisted runs or benchmark output.
       -> authenticated server.js APIs
       -> settings service / run service
       -> SQLite, AES-256-GCM credential crypto, SQLite-backed worker
-      -> credential validation and bounded public-page fetch
+      -> credential validation and bounded public-page fetch OR encrypted user-pasted source
       -> OpenRouter adapter and OpenRouter
       -> strict schema plus local quality validation
       -> shared application service and SQLite
       -> browser polling, generation metadata, and cost display
 
-URL entry creates a persisted queued run and returns 202. The worker
+URL entry creates a persisted queued run and returns 202. Paste posting text
+uses the same run flow but stores its user-provided source temporarily as an
+AES-256-GCM encrypted user/run-bound payload, skips server retrieval, and adds
+safe provenance to the resulting application. The raw pasted content is not
+returned or logged and is deleted on success, failure, duplicate, or restart
+interruption. The worker
 revalidates/decrypts the per-user key, fetches the public page, requests
 structured extraction, validates locally, and transactionally creates one
 normal user-scoped application only on success. Duplicate URLs do not spend
@@ -66,7 +71,7 @@ disabled in v1.
 | Schema/quality gate | [lib/llm/output-schema.js](../lib/llm/output-schema.js) |
 | Queue/recovery/logs | [lib/llm/run-service.js](../lib/llm/run-service.js) |
 | Settings/crypto | [lib/llm/settings-service.js](../lib/llm/settings-service.js), [lib/llm/credential-crypto.js](../lib/llm/credential-crypto.js) |
-| Persistence/costs | [lib/database.js](../lib/database.js) |
+| Persistence/costs and temporary sources | [lib/database.js](../lib/database.js) |
 | HTTP/UI | [server.js](../server.js), [public/app.js](../public/app.js) |
 | Evaluation | [lib/llm/evaluation.js](../lib/llm/evaluation.js), [scripts/evaluate-llm-job-entry.js](../scripts/evaluate-llm-job-entry.js) |
 
@@ -75,6 +80,44 @@ disabled in v1.
 This document is the single entry point for the next context. The current
 baseline is in [the evaluation report](./llm-evaluation-run-2026-07-13.md), and
 the executable scoring logic is in `lib/llm/evaluation.js`.
+
+The next implementation branch is documented in
+[the pasted-posting-text plan](./pasted-posting-text-implementation-plan.md).
+
+## Source-mode tuning evidence — 2026-07-14
+
+The evaluator now accepts a case `sourceMode` of `fetched` or `user_pasted`.
+Pasted cases carry private `sourceText` in the ignored corpus; reports retain
+only the safe mode label, case ID, score, timing, request count, and cost. The
+new `npm run build:llm:source-mode-pairs` helper creates an ignored transport
+pair corpus from a fetched corpus for diagnostic comparison only. It is not a
+substitute for independently captured user-pasted posting text.
+
+The initial paired diagnostic used three reviewed listings, yielding three URL
+and three same-content pasted-path cases for DeepSeek V4 Flash. Baseline v2
+passed 0/3 in each mode. A v3 explicit-output-checklist candidate improved the
+fetched path to 1/3 but left user-pasted at 0/3, so it is rejected as a
+cross-mode prompt-tuning candidate and was not kept. The private redacted artifacts are
+`output/llm-benchmark-source-modes-v2.json` and
+`output/llm-benchmark-source-modes-v3.json` (plus the generated v2 HTML
+report). The holdout was not used.
+
+The expanded transport-pair run used all ten labeled listings: the three
+approved evaluation cases plus seven extracted candidate records. It ran 20
+calls (10 URL-retrieved and 10 pasted-text transport pairs) on DeepSeek V4
+Flash. URL retrieval passed 2/10, with p50/p95 total time 17.3s/22.6s and
+reported total cost USD 0.004040. Pasted transport passed 6/10, with p50/p95
+18.8s/21.5s and total cost USD 0.009433. These figures are diagnostic: the
+pasted inputs were created from the same application-fetched source text, not
+copied from a browser. The improved paired HTML artifact is
+`output/llm-benchmark-all-source-modes-v2.html`; it uses per-listing paired
+dot plots and a case matrix rather than box plots.
+
+Before another prompt candidate, collect 15–30 independently reviewed cases
+with meaningful representation of both modes, including genuine browser-copied
+text for `user_pasted`. Add section labels where practical, run the fixed
+evaluation split, select only a candidate that improves or at least does not
+regress either mode, then evaluate the holdout once.
 
 Current corpus state: the approved evaluation split has three cases and one
 holdout. `data/llm-evaluation-corpus.candidates.json` is an ignored private
@@ -153,6 +196,7 @@ or be committed.
 | Redirects | 3 maximum; every hop is public-address checked |
 | Fetch | 12 seconds; HTML/JSON only; 1.5 MB decompressed maximum |
 | Source content | Title, metadata, JSON-LD, visible text; 80,000 characters maximum |
+| Pasted source | User-supplied visible text only; normalized 80,000 characters maximum; encrypted while queued/running and deleted at terminal outcome |
 | Provider request | Remaining whole-run time (60 seconds by default), temperature 0, 4,000 completion tokens; OpenRouter routing prefers throughput |
 | Repair | One additional extraction request maximum |
 | Output | Strings: 8,000 chars; arrays: 40 items and 2,000 chars/item |

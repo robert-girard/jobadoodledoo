@@ -88,6 +88,38 @@ test("run service detects existing URLs before provider spend", async () => {
   });
 });
 
+test("pasted source runs bypass safe fetching, retain provenance, and delete temporary source after success", async () => {
+  await withService(async ({ db, user }) => {
+    let fetched = false;
+    const calls = [];
+    const service = createRunService({
+      database: { ...database, db }, env, schedule: () => {},
+      pageFetcher: async () => { fetched = true; throw new Error("must not fetch pasted source"); },
+      provider: { extractJob: async (input) => { calls.push(input); return successfulResult(input.jobLink); } }
+    });
+    const result = service.enqueue({ userId: user.id, sourceMode: "user_pasted", sourceText: "  TITLE: Pasted Role\r\nVISIBLE TEXT: User-provided posting.  ", jobLink: "https://jobs.example.test/pasted", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "98989898-9898-4989-8989-989898989898" });
+    assert.equal(result.run.sourceMode, "user_pasted");
+    assert.equal(database.getLlmRunSource(db, user.id, result.run.id).includes("User-provided posting"), false);
+    await service.processOne();
+    const run = database.getLlmRun(db, user.id, result.run.id);
+    assert.equal(fetched, false);
+    assert.equal(calls[0].sourceContent, "TITLE: Pasted Role\nVISIBLE TEXT: User-provided posting.");
+    assert.equal(run.status, "succeeded");
+    assert.equal(database.getLlmRunSource(db, user.id, result.run.id), null);
+    assert.match(run.warnings.join(" "), /pasted by the user/);
+    assert.match(database.listApplications(db, user.id)[0].jobDetails.sourceNotes.join(" "), /user-provided/);
+  });
+});
+
+test("pasted source validation rejects missing, oversized, and fetched-mode text", async () => {
+  await withService(async ({ user, service }) => {
+    const base = { userId: user.id, jobLink: "https://jobs.example.test/pasted", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "97979797-9797-4979-8979-979797979797" };
+    assert.throws(() => service.enqueue({ ...base, sourceMode: "user_pasted" }), /Pasted job posting text is required/);
+    assert.throws(() => service.enqueue({ ...base, sourceMode: "fetched", sourceText: "unexpected" }), /only allowed/);
+    assert.throws(() => service.enqueue({ ...base, sourceMode: "user_pasted", sourceText: "x".repeat(80_001) }), /80,000/);
+  });
+});
+
 test("invalid provider output records a failed run and creates no application", async () => {
   await withService(async ({ db, user }) => {
     const service = createRunService({ database: { ...database, db }, env, pageFetcher, schedule: () => {}, provider: { extractJob: async () => ({ payload: { nope: true }, usage: { cost: "0.1", raw: {} }, warnings: [] }) } });
@@ -98,6 +130,17 @@ test("invalid provider output records a failed run and creates no application", 
     assert.equal(run.errorCode, "OUTPUT_INVALID");
     assert.equal(run.costAmountNanos, 200000000);
     assert.equal(database.listApplications(db, user.id).length, 0);
+  });
+});
+
+test("unexpected failures expose a safe processing stage without raw details", async () => {
+  await withService(async ({ db, user }) => {
+    const service = createRunService({ database: { ...database, db }, env, pageFetcher, schedule: () => {}, provider: { extractJob: async () => { throw new Error("provider raw response: secret source content"); } } });
+    const result = service.enqueue({ userId: user.id, jobLink: "https://jobs.example.test/stage", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "78787878-7878-4878-8878-787878787878" });
+    await service.processOne();
+    const run = database.getLlmRun(db, user.id, result.run.id);
+    assert.equal(run.errorCode, "EXTRACT_FAILED");
+    assert.equal(run.errorMessage, "The LLM provider could not extract job details. Try again or use Paste posting text.");
   });
 });
 
@@ -210,5 +253,16 @@ test("restart recovery retries only unspent running jobs", async () => {
     assert.equal(service.recover(), 2);
     assert.equal(database.getLlmRun(db, user.id, first.run.id).status, "queued");
     assert.equal(database.getLlmRun(db, user.id, second.run.id).status, "interrupted");
+  });
+});
+
+test("restart recovery removes pasted source from a non-retriable interrupted run", async () => {
+  await withService(async ({ db, user, service }) => {
+    const run = service.enqueue({ userId: user.id, sourceMode: "user_pasted", sourceText: "Posting text retained only while active", jobLink: "https://jobs.example.test/recovery-paste", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "dededede-dede-4ede-8ede-dededededede" });
+    database.claimNextLlmRun(db);
+    db.prepare("UPDATE llm_job_entry_runs SET provider_request_ids_json = '[\"spent\"]' WHERE id = ?").run(run.run.id);
+    service.recover();
+    assert.equal(database.getLlmRun(db, user.id, run.run.id).status, "interrupted");
+    assert.equal(database.getLlmRunSource(db, user.id, run.run.id), null);
   });
 });

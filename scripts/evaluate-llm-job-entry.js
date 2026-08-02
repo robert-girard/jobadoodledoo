@@ -15,11 +15,11 @@ async function main() {
   for (const model of models) {
     for (const item of corpus.cases) {
       try {
-        const checked = await runLiveExtraction({ apiKey: process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY, jobLink: item.jobLink, modelId: model.id });
+        const checked = await runLiveExtraction({ apiKey: process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY, jobLink: item.jobLink, modelId: model.id, sourceMode: item.sourceMode, sourceText: item.sourceText });
         const score = scoreExtraction(checked.result.payload, item.jobLink, item.expected);
-        results.push(redactedResult(model.id, item.id, checked.result, score, checked.timings));
+        results.push(redactedResult(model.id, item.id, item.sourceMode, checked.result, score, checked.timings));
       } catch (error) {
-        results.push({ model: model.id, caseId: item.id, ok: false, errorCode: error.code || "PROVIDER_UNAVAILABLE", timings: error.timings || null, requestCount: 1, repairRequestCount: 0 });
+        results.push({ model: model.id, caseId: item.id, sourceMode: item.sourceMode, ok: false, errorCode: error.code || "PROVIDER_UNAVAILABLE", timings: error.timings || null, requestCount: 1, repairRequestCount: 0 });
       }
       writeResult({ results, includeDisabled, releaseEvaluation, promptVersion: PROMPT_VERSION });
     }
@@ -39,9 +39,9 @@ function loadCorpus() {
   return { corpus: parseEvaluationCorpus({ version: 1, cases: [{ id: "single-contract", jobLink: process.env.LLM_TEST_JOB_URL, expected: {} }] }), releaseEvaluation: false };
 }
 
-function redactedResult(model, caseId, result, score, timings) {
+function redactedResult(model, caseId, sourceMode, result, score, timings) {
   return {
-    model, caseId, ok: meetsReleaseThreshold(score), schemaValid: score.schemaValid, requiredFieldCorrect: score.requiredFieldCorrect,
+    model, caseId, sourceMode, ok: meetsReleaseThreshold(score), schemaValid: score.schemaValid, requiredFieldCorrect: score.requiredFieldCorrect,
     requiredFieldsChecked: score.requiredFieldsChecked, sourceUrlRetained: score.sourceUrlRetained,
     sectionCoverage: score.sectionCoverage, sectionsChecked: score.sectionsChecked, forbiddenClaimCount: score.forbiddenClaimCount,
     usage: { promptTokens: result.usage?.promptTokens, completionTokens: result.usage?.completionTokens, totalTokens: result.usage?.totalTokens, cost: result.usage?.cost },

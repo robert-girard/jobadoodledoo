@@ -38,11 +38,13 @@
           <div><span id="activeCount">0</span><small>Active</small></div>
           <div><span id="interviewCount">0</span><small>Interviews</small></div>
         </nav>
-        <nav class="view-nav" aria-label="Main navigation">
-          <button type="button" class="secondary active" id="applicationsViewButton" aria-current="page">Applications</button>
-          <button type="button" class="secondary" id="settingsViewButton">Settings</button>
-        </nav>
-        <button id="logoutButton" class="secondary">Sign out</button>
+        <div class="sidebar-actions">
+          <nav class="view-nav" aria-label="Main navigation">
+            <button type="button" class="secondary active" id="applicationsViewButton" aria-current="page">Applications</button>
+            <button type="button" class="secondary" id="settingsViewButton">Settings</button>
+          </nav>
+          <button id="logoutButton" class="secondary">Sign out</button>
+        </div>
       </aside>
 
       <section class="workspace">
@@ -65,6 +67,7 @@
             <div class="entry-tabs" role="tablist" aria-label="Entry type">
               <button type="button" id="manualTab" role="tab" aria-selected="true" aria-controls="manualPanel">Manual entry</button>
               <button type="button" id="urlTab" role="tab" aria-selected="false" aria-controls="urlPanel" class="secondary">Add via URL</button>
+              <button type="button" id="pasteTab" role="tab" aria-selected="false" aria-controls="pastePanel" class="secondary">Paste posting text</button>
             </div>
             <div id="manualPanel" role="tabpanel" aria-labelledby="manualTab">
             <div class="form-actions">
@@ -125,6 +128,19 @@
                 <div class="form-actions wide"><button id="urlSubmitButton" type="button" aria-describedby="llmAvailability urlEntryMessage">Create from URL</button></div>
               </div>
               <p id="urlEntryMessage" class="status-message" role="status" tabindex="-1"></p>
+            </div>
+            <div id="pastePanel" role="tabpanel" aria-labelledby="pasteTab" hidden>
+              <div id="pasteLlmAvailability" class="availability-panel" role="status"></div>
+              <div class="grid url-entry-form">
+                <label class="wide">Posting URL<input id="pasteJobLink" type="url" placeholder="https://..." /></label>
+                <label class="wide">Job posting text<textarea id="pasteSourceText" rows="10" maxlength="80000" placeholder="Paste the job posting text here. It is used only for this extraction run and is encrypted while queued or processing."></textarea><small>Maximum 80,000 characters. Verify generated details against the linked posting.</small></label>
+                <label>Date applied<input id="pasteDateApplied" type="date" /></label>
+                <label>Status
+                  <select id="pasteStatus"><option value="applied">Applied</option><option value="interviewing">Interviewing</option><option value="offer">Offer</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select>
+                </label>
+                <div class="form-actions wide"><button id="pasteSubmitButton" type="button" aria-describedby="pasteLlmAvailability pasteEntryMessage">Create from pasted text</button></div>
+              </div>
+              <p id="pasteEntryMessage" class="status-message" role="status" tabindex="-1"></p>
             </div>
           </div>
         </form>

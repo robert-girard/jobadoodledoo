@@ -30,6 +30,7 @@ const fields = [
 ];
 
 const $ = (id) => document.getElementById(id);
+const MASKED_CREDENTIAL = "••••••••••••••••";
 
 async function api(path, options = {}) {
   const token = await accessToken();
@@ -158,7 +159,7 @@ async function enterApp(me) {
     state.activeRunId = pendingRun;
     setQuickAddOpen(true);
     setEntryTab("url");
-    pollLlmRun(pendingRun).catch((error) => { $("urlEntryMessage").textContent = error.message; });
+    pollLlmRun(pendingRun).catch((error) => { showLlmResult($("urlEntryMessage"), error.message); });
   }
 }
 
@@ -166,6 +167,7 @@ function setDefaultDate() {
   const today = new Date().toISOString().slice(0, 10);
   $("dateApplied").value = today;
   $("llmDateApplied").value = today;
+  $("pasteDateApplied").value = today;
 }
 
 async function loadLlmSettings() {
@@ -186,23 +188,39 @@ function renderLlmSettings() {
   const openrouter = settings.providers.find((provider) => provider.id === "openrouter");
   $("llmModel").innerHTML = `<option value="">Select model</option>${(openrouter?.models || []).map((model) => `<option value="${escapeAttribute(model.id)}" ${model.id === settings.activeModel ? "selected" : ""} ${model.available ? "" : "disabled"}>${escapeHtml(model.label)}</option>`).join("")}`;
   $("openrouterCredentialStatus").textContent = openrouter?.configured ? `Configured (ending ${openrouter.keyHint || "unknown"}); ${openrouter.validationStatus}.` : "No key configured.";
+  const keyInput = $("openrouterKey");
+  if (openrouter?.configured && document.activeElement !== keyInput) {
+    keyInput.value = MASKED_CREDENTIAL;
+    keyInput.readOnly = true;
+    keyInput.dataset.masked = "true";
+  } else if (!openrouter?.configured) {
+    keyInput.value = "";
+    keyInput.readOnly = false;
+    delete keyInput.dataset.masked;
+  }
 }
 
 function renderLlmAvailability() {
   const availability = state.llmSettings?.availability;
-  const message = $("llmAvailability");
   if (!availability) return;
-  message.innerHTML = availability.available
+  const availabilityHtml = availability.available
     ? "Ready to extract a job posting. Provider costs vary by listing."
     : `${availability.reasons.map((reason) => `<p>${escapeHtml(reason.message)} <button type="button" class="inline-link" data-open-settings>Settings</button></p>`).join("")}`;
-  message.querySelectorAll("[data-open-settings]").forEach((button) => button.addEventListener("click", () => showView("settings")));
-  const submit = $("urlSubmitButton");
+  [$("llmAvailability"), $("pasteLlmAvailability")].forEach((message) => {
+    message.innerHTML = availabilityHtml;
+    message.querySelectorAll("[data-open-settings]").forEach((button) => button.addEventListener("click", () => showView("settings")));
+  });
   const unavailable = !availability.available;
-  submit.disabled = unavailable || Boolean(state.activeRunId);
-  const failureMessage = unavailable ? `Cannot create from URL: ${availability.reasons.map((reason) => reason.message).join(" ")}` : "";
-  submit.title = failureMessage;
-  if (unavailable && !state.activeRunId) $("urlEntryMessage").textContent = failureMessage;
-  else if ($("urlEntryMessage").textContent.startsWith("Cannot create from URL:")) $("urlEntryMessage").textContent = "";
+  [
+    { submit: $("urlSubmitButton"), message: $("urlEntryMessage"), action: "create from URL" },
+    { submit: $("pasteSubmitButton"), message: $("pasteEntryMessage"), action: "create from pasted text" }
+  ].forEach(({ submit, message, action }) => {
+    submit.disabled = unavailable || Boolean(state.activeRunId);
+    const failureMessage = unavailable ? `Cannot ${action}: ${availability.reasons.map((reason) => reason.message).join(" ")}` : "";
+    submit.title = failureMessage;
+    if (unavailable && !state.activeRunId) message.textContent = failureMessage;
+    else if (message.textContent.startsWith("Cannot create from")) message.textContent = "";
+  });
 }
 
 function renderLlmCosts(groups) {
@@ -222,22 +240,23 @@ function showView(view) {
 }
 
 function setEntryTab(tab) {
-  const url = tab === "url";
-  $("manualPanel").hidden = url;
-  $("urlPanel").hidden = !url;
-  $("manualTab").setAttribute("aria-selected", String(!url));
-  $("urlTab").setAttribute("aria-selected", String(url));
-  $("manualTab").classList.toggle("secondary", url);
-  $("urlTab").classList.toggle("secondary", !url);
-  if (url) renderLlmAvailability();
+  ["manual", "url", "paste"].forEach((name) => {
+    const selected = name === tab;
+    $(`${name}Panel`).hidden = !selected;
+    $(`${name}Tab`).setAttribute("aria-selected", String(selected));
+    $(`${name}Tab`).classList.toggle("secondary", !selected);
+  });
+  if (tab !== "manual") renderLlmAvailability();
 }
 
 function handleEntryTabKeydown(event) {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
-  const tab = event.key === "ArrowLeft" || event.key === "Home" ? "manual" : "url";
+  const tabs = ["manual", "url", "paste"];
+  const current = tabs.findIndex((tab) => $(`${tab}Tab`) === event.currentTarget);
+  const tab = event.key === "Home" ? "manual" : event.key === "End" ? "paste" : tabs[(current + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length];
   setEntryTab(tab);
-  $(tab === "manual" ? "manualTab" : "urlTab").focus();
+  $(`${tab}Tab`).focus();
 }
 
 function setQuickAddOpen(open) {
@@ -600,7 +619,7 @@ async function saveLlmSettings() {
 
 async function saveOpenrouterKey() {
   const apiKey = $("openrouterKey").value.trim();
-  if (!apiKey) { $("llmSettingsMessage").textContent = "Enter an API key to save it."; return; }
+  if (!apiKey || $("openrouterKey").dataset.masked) { $("llmSettingsMessage").textContent = "Enter a new API key to replace the existing key."; return; }
   $("llmSettingsMessage").textContent = "Validating key...";
   try {
     state.llmSettings = await api("/api/llm/providers/openrouter/credential", { method: "PUT", body: JSON.stringify({ apiKey }) });
@@ -627,14 +646,33 @@ async function submitUrlEntry() {
   }
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("urlEntryMessage").textContent = error.message; return; }
-  $("urlEntryMessage").textContent = "Queueing job entry...";
+  showLlmProgress($("urlEntryMessage"), "Queueing job entry...");
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
     sessionStorage.setItem("jobadoodledoo-llm-run", data.run.id);
     renderLlmAvailability();
-    await pollLlmRun(data.run.id);
-  } catch (error) { $("urlEntryMessage").textContent = error.message; }
+    await pollLlmRun(data.run.id, "url");
+  } catch (error) { showLlmResult($("urlEntryMessage"), error.message); }
+}
+
+async function submitPasteEntry() {
+  if (!state.llmSettings?.availability?.available || state.activeRunId) return;
+  const payload = { sourceMode: "user_pasted", jobLink: $("pasteJobLink").value.trim(), sourceText: $("pasteSourceText").value, dateApplied: $("pasteDateApplied").value, status: $("pasteStatus").value };
+  if (!payload.jobLink || !payload.dateApplied || !payload.sourceText.trim()) {
+    $("pasteEntryMessage").textContent = "Public job URL, pasted job posting text, and date applied are required.";
+    return;
+  }
+  try { payload.idempotencyKey = createIdempotencyKey(); }
+  catch (error) { $("pasteEntryMessage").textContent = error.message; return; }
+  showLlmProgress($("pasteEntryMessage"), "Queueing pasted job posting...");
+  try {
+    const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
+    state.activeRunId = data.run.id;
+    sessionStorage.setItem("jobadoodledoo-llm-run", data.run.id);
+    renderLlmAvailability();
+    await pollLlmRun(data.run.id, "paste");
+  } catch (error) { showLlmResult($("pasteEntryMessage"), error.message); }
 }
 
 function createIdempotencyKey() {
@@ -647,7 +685,20 @@ function createIdempotencyKey() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-async function pollLlmRun(id) {
+function showLlmProgress(message, text) {
+  message.classList.add("is-processing");
+  message.setAttribute("aria-busy", "true");
+  message.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>${escapeHtml(text)}</span>`;
+}
+
+function showLlmResult(message, text) {
+  message.classList.remove("is-processing");
+  message.removeAttribute("aria-busy");
+  message.textContent = text;
+}
+
+async function pollLlmRun(id, entryType = "url") {
+  const message = $(`${entryType}EntryMessage`);
   for (let attempt = 0; attempt < 45; attempt += 1) {
     const { run } = await api(`/api/llm/job-entry-runs/${encodeURIComponent(id)}`);
     if (["succeeded", "duplicate", "failed", "interrupted"].includes(run.status)) {
@@ -655,19 +706,20 @@ async function pollLlmRun(id) {
       sessionStorage.removeItem("jobadoodledoo-llm-run");
       renderLlmAvailability();
       if (run.status === "succeeded" || run.status === "duplicate") {
-        $("urlEntryMessage").textContent = run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`;
-        $("llmJobLink").value = "";
+        showLlmResult(message, run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`);
+        if (entryType === "paste") { $("pasteJobLink").value = ""; $("pasteSourceText").value = ""; }
+        else $("llmJobLink").value = "";
         await loadApplications();
         if (run.application?.id) { state.expandedIds.add(run.application.id); render(); }
         await loadLlmSettings();
-      } else $("urlEntryMessage").textContent = run.errorMessage || "Job entry failed.";
-      $("urlEntryMessage").focus();
+      } else showLlmResult(message, run.errorMessage || "Job entry failed. Try again.");
+      message.focus();
       return;
     }
-    $("urlEntryMessage").textContent = run.status === "running" ? "Extracting job details..." : "Waiting to extract job details...";
+    showLlmProgress(message, run.status === "running" ? "Extracting job details..." : "Waiting to extract job details...");
     await new Promise((resolve) => setTimeout(resolve, Math.min(500 + attempt * 150, 2500)));
   }
-  $("urlEntryMessage").textContent = "Still processing. Keep this tab open or return later.";
+  showLlmResult(message, "Still processing. Keep this tab open or return later.");
 }
 
 $("loginForm").addEventListener("submit", async (event) => {
@@ -723,12 +775,37 @@ $("applicationsViewButton").addEventListener("click", () => showView("applicatio
 $("settingsViewButton").addEventListener("click", () => showView("settings"));
 $("manualTab").addEventListener("click", () => setEntryTab("manual"));
 $("urlTab").addEventListener("click", () => setEntryTab("url"));
+$("pasteTab").addEventListener("click", () => setEntryTab("paste"));
 $("manualTab").addEventListener("keydown", handleEntryTabKeydown);
 $("urlTab").addEventListener("keydown", handleEntryTabKeydown);
+$("pasteTab").addEventListener("keydown", handleEntryTabKeydown);
 $("saveLlmSettings").addEventListener("click", saveLlmSettings);
 $("saveOpenrouterKey").addEventListener("click", saveOpenrouterKey);
 $("removeOpenrouterKey").addEventListener("click", removeOpenrouterKey);
+$("openrouterKey").addEventListener("focus", (event) => {
+  const input = event.currentTarget;
+  if (input.dataset.masked) {
+    input.value = "";
+    input.readOnly = false;
+    delete input.dataset.masked;
+  }
+});
+$("openrouterKey").addEventListener("blur", (event) => {
+  const input = event.currentTarget;
+  const openrouter = state.llmSettings?.providers?.find((provider) => provider.id === "openrouter");
+  if (!input.value && openrouter?.configured) {
+    input.value = MASKED_CREDENTIAL;
+    input.readOnly = true;
+    input.dataset.masked = "true";
+  }
+});
+["copy", "cut", "dragstart", "contextmenu"].forEach((eventName) => {
+  $("openrouterKey").addEventListener(eventName, (event) => {
+    if (event.currentTarget.dataset.masked) event.preventDefault();
+  });
+});
 $("urlSubmitButton").addEventListener("click", submitUrlEntry);
+$("pasteSubmitButton").addEventListener("click", submitPasteEntry);
 
 boot().catch((error) => {
   $("loginView").hidden = false;

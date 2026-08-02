@@ -45,6 +45,33 @@ test("settings and URL entry controls remain usable at a mobile viewport", async
   await page.getByRole("button", { name: /Quick add/ }).click();
   await page.getByRole("tab", { name: "Add via URL" }).click();
   await expect(page.getByRole("button", { name: "Create from URL" })).toBeVisible();
+  await page.getByRole("tab", { name: "Paste posting text" }).click();
+  await expect(page.getByRole("button", { name: "Create from pasted text" })).toBeVisible();
+});
+
+test("pasted posting text submits an explicit user_pasted source mode", async ({ page }) => {
+  const settings = { enabled: true, activeProvider: "openrouter", activeModel: "z-ai/glm-5.2", maxRunCostUsd: "0.25", maxRunDurationSeconds: 60, availability: { available: true, reasons: [] }, providers: [] };
+  let submitted;
+  await signIn(page);
+  await page.route("**/api/llm/settings", (route) => route.fulfill({ json: settings }));
+  await page.route("**/api/llm/costs", (route) => route.fulfill({ json: { groups: [] } }));
+  await page.route("**/api/llm/job-entry-runs**", async (route) => {
+    if (route.request().method() === "POST") {
+      submitted = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { run: { id: "paste-run" } } });
+    }
+    return route.fulfill({ json: { run: { id: "paste-run", status: "failed", errorMessage: "Test complete", cost: { amount: "0", unit: "USD" } } } });
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Applications" }).click();
+  await page.getByRole("button", { name: /Quick add/ }).click();
+  await page.getByRole("tab", { name: "Paste posting text" }).click();
+  await page.getByLabel("Posting URL").fill("https://jobs.example.test/pasted");
+  await page.getByLabel("Job posting text").fill("Pasted job role text");
+  await page.getByRole("button", { name: "Create from pasted text" }).click();
+  await expect(page.getByText("Test complete")).toBeFocused();
+  expect(submitted.sourceMode).toBe("user_pasted");
+  expect(submitted.sourceText).toBe("Pasted job role text");
 });
 
 test("Settings saves the per-user run cost and duration limits", async ({ page }) => {
@@ -58,6 +85,7 @@ test("Settings saves the per-user run cost and duration limits", async ({ page }
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
   await expect(page.getByLabel("Maximum run duration (seconds)")).toHaveValue("60");
+  await page.waitForTimeout(50);
   await page.getByLabel("Maximum accepted run cost (USD)").fill("0.17");
   await page.getByLabel("Maximum run duration (seconds)").fill("45");
   await page.getByRole("button", { name: "Save settings" }).click();

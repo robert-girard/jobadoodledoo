@@ -107,9 +107,9 @@ button.secondary:hover {
   position: sticky;
   top: 0;
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
   flex-direction: column;
-  justify-content: space-between;
   border-right: 1px solid var(--line);
   background: #122322;
   color: #fff;
@@ -147,7 +147,14 @@ h2 {
 .view-nav {
   display: grid;
   gap: 8px;
-  margin: 18px 0;
+  margin: 0;
+}
+
+.sidebar-actions {
+  display: grid;
+  flex-shrink: 0;
+  gap: 8px;
+  margin-top: auto;
 }
 
 .view-nav .secondary.active {
@@ -165,7 +172,9 @@ h2 {
 .stats {
   display: grid;
   gap: 12px;
-  margin: 32px 0 auto;
+  min-height: 0;
+  margin: 32px 0;
+  overflow-y: auto;
 }
 
 .stats div {
@@ -339,6 +348,27 @@ textarea:focus {
   min-height: 20px;
   color: var(--muted);
   font-size: 14px;
+}
+
+.status-message.is-processing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.loading-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 2px solid rgba(13, 107, 103, 0.2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .error {
@@ -609,6 +639,7 @@ a {
 
   .sidebar {
     position: static;
+    height: auto;
     min-height: auto;
     gap: 18px;
   }
