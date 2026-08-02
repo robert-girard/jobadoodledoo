@@ -7,7 +7,10 @@ const state = {
   oidcUser: null,
   me: null,
   llmSettings: null,
-  activeRunId: null
+  activeRunId: null,
+  llmCountdownTimer: null,
+  llmCountdownDeadline: 0,
+  llmCountdownMessage: null
 };
 
 const fields = [
@@ -662,6 +665,7 @@ async function submitUrlEntry() {
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("urlEntryMessage").textContent = error.message; return; }
   showLlmProgress($("urlEntryMessage"), "Queueing job entry...");
+  startLlmCountdown($("urlEntryMessage"));
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
@@ -681,6 +685,7 @@ async function submitPasteEntry() {
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("pasteEntryMessage").textContent = error.message; return; }
   showLlmProgress($("pasteEntryMessage"), "Queueing pasted job posting...");
+  startLlmCountdown($("pasteEntryMessage"));
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
@@ -703,13 +708,39 @@ function createIdempotencyKey() {
 function showLlmProgress(message, text) {
   message.classList.add("is-processing");
   message.setAttribute("aria-busy", "true");
-  message.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>${escapeHtml(text)}</span>`;
+  message.dataset.progressText = text;
+  message.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span data-llm-progress-text>${escapeHtml(text)}</span>`;
+  updateLlmCountdown(message);
 }
 
 function showLlmResult(message, text) {
+  stopLlmCountdown();
   message.classList.remove("is-processing");
   message.removeAttribute("aria-busy");
   message.textContent = text;
+}
+
+function startLlmCountdown(message) {
+  stopLlmCountdown();
+  const duration = Number(state.llmSettings?.maxRunDurationSeconds || 60);
+  state.llmCountdownMessage = message;
+  state.llmCountdownDeadline = Date.now() + Math.max(1, duration) * 1000;
+  updateLlmCountdown(message);
+  state.llmCountdownTimer = setInterval(() => updateLlmCountdown(message), 250);
+}
+
+function updateLlmCountdown(message) {
+  if (!message || state.llmCountdownMessage !== message) return;
+  const remaining = Math.max(0, Math.ceil((state.llmCountdownDeadline - Date.now()) / 1000));
+  const text = message.querySelector("[data-llm-progress-text]");
+  if (text) text.textContent = `${message.dataset.progressText || "Processing..."} (${remaining}s remaining)`;
+}
+
+function stopLlmCountdown() {
+  if (state.llmCountdownTimer) clearInterval(state.llmCountdownTimer);
+  state.llmCountdownTimer = null;
+  state.llmCountdownDeadline = 0;
+  state.llmCountdownMessage = null;
 }
 
 async function pollLlmRun(id, entryType = "url") {
