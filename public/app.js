@@ -30,6 +30,7 @@ const fields = [
 ];
 
 const $ = (id) => document.getElementById(id);
+const MASKED_CREDENTIAL = "••••••••••••••••";
 
 async function api(path, options = {}) {
   const token = await accessToken();
@@ -187,6 +188,16 @@ function renderLlmSettings() {
   const openrouter = settings.providers.find((provider) => provider.id === "openrouter");
   $("llmModel").innerHTML = `<option value="">Select model</option>${(openrouter?.models || []).map((model) => `<option value="${escapeAttribute(model.id)}" ${model.id === settings.activeModel ? "selected" : ""} ${model.available ? "" : "disabled"}>${escapeHtml(model.label)}</option>`).join("")}`;
   $("openrouterCredentialStatus").textContent = openrouter?.configured ? `Configured (ending ${openrouter.keyHint || "unknown"}); ${openrouter.validationStatus}.` : "No key configured.";
+  const keyInput = $("openrouterKey");
+  if (openrouter?.configured && document.activeElement !== keyInput) {
+    keyInput.value = MASKED_CREDENTIAL;
+    keyInput.readOnly = true;
+    keyInput.dataset.masked = "true";
+  } else if (!openrouter?.configured) {
+    keyInput.value = "";
+    keyInput.readOnly = false;
+    delete keyInput.dataset.masked;
+  }
 }
 
 function renderLlmAvailability() {
@@ -608,7 +619,7 @@ async function saveLlmSettings() {
 
 async function saveOpenrouterKey() {
   const apiKey = $("openrouterKey").value.trim();
-  if (!apiKey) { $("llmSettingsMessage").textContent = "Enter an API key to save it."; return; }
+  if (!apiKey || $("openrouterKey").dataset.masked) { $("llmSettingsMessage").textContent = "Enter a new API key to replace the existing key."; return; }
   $("llmSettingsMessage").textContent = "Validating key...";
   try {
     state.llmSettings = await api("/api/llm/providers/openrouter/credential", { method: "PUT", body: JSON.stringify({ apiKey }) });
@@ -759,6 +770,28 @@ $("pasteTab").addEventListener("keydown", handleEntryTabKeydown);
 $("saveLlmSettings").addEventListener("click", saveLlmSettings);
 $("saveOpenrouterKey").addEventListener("click", saveOpenrouterKey);
 $("removeOpenrouterKey").addEventListener("click", removeOpenrouterKey);
+$("openrouterKey").addEventListener("focus", (event) => {
+  const input = event.currentTarget;
+  if (input.dataset.masked) {
+    input.value = "";
+    input.readOnly = false;
+    delete input.dataset.masked;
+  }
+});
+$("openrouterKey").addEventListener("blur", (event) => {
+  const input = event.currentTarget;
+  const openrouter = state.llmSettings?.providers?.find((provider) => provider.id === "openrouter");
+  if (!input.value && openrouter?.configured) {
+    input.value = MASKED_CREDENTIAL;
+    input.readOnly = true;
+    input.dataset.masked = "true";
+  }
+});
+["copy", "cut", "dragstart", "contextmenu"].forEach((eventName) => {
+  $("openrouterKey").addEventListener(eventName, (event) => {
+    if (event.currentTarget.dataset.masked) event.preventDefault();
+  });
+});
 $("urlSubmitButton").addEventListener("click", submitUrlEntry);
 $("pasteSubmitButton").addEventListener("click", submitPasteEntry);
 
