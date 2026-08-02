@@ -140,7 +140,7 @@ test("unexpected failures expose a safe processing stage without raw details", a
     await service.processOne();
     const run = database.getLlmRun(db, user.id, result.run.id);
     assert.equal(run.errorCode, "EXTRACT_FAILED");
-    assert.equal(run.errorMessage, "Job entry processing failed");
+    assert.equal(run.errorMessage, "The LLM provider could not extract job details. Try again or use Paste posting text.");
   });
 });
 

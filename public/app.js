@@ -159,7 +159,7 @@ async function enterApp(me) {
     state.activeRunId = pendingRun;
     setQuickAddOpen(true);
     setEntryTab("url");
-    pollLlmRun(pendingRun).catch((error) => { $("urlEntryMessage").textContent = error.message; });
+    pollLlmRun(pendingRun).catch((error) => { showLlmResult($("urlEntryMessage"), error.message); });
   }
 }
 
@@ -646,14 +646,14 @@ async function submitUrlEntry() {
   }
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("urlEntryMessage").textContent = error.message; return; }
-  $("urlEntryMessage").textContent = "Queueing job entry...";
+  showLlmProgress($("urlEntryMessage"), "Queueing job entry...");
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
     sessionStorage.setItem("jobadoodledoo-llm-run", data.run.id);
     renderLlmAvailability();
     await pollLlmRun(data.run.id, "url");
-  } catch (error) { $("urlEntryMessage").textContent = error.message; }
+  } catch (error) { showLlmResult($("urlEntryMessage"), error.message); }
 }
 
 async function submitPasteEntry() {
@@ -665,14 +665,14 @@ async function submitPasteEntry() {
   }
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("pasteEntryMessage").textContent = error.message; return; }
-  $("pasteEntryMessage").textContent = "Queueing pasted job posting...";
+  showLlmProgress($("pasteEntryMessage"), "Queueing pasted job posting...");
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
     sessionStorage.setItem("jobadoodledoo-llm-run", data.run.id);
     renderLlmAvailability();
     await pollLlmRun(data.run.id, "paste");
-  } catch (error) { $("pasteEntryMessage").textContent = error.message; }
+  } catch (error) { showLlmResult($("pasteEntryMessage"), error.message); }
 }
 
 function createIdempotencyKey() {
@@ -685,6 +685,18 @@ function createIdempotencyKey() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function showLlmProgress(message, text) {
+  message.classList.add("is-processing");
+  message.setAttribute("aria-busy", "true");
+  message.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>${escapeHtml(text)}</span>`;
+}
+
+function showLlmResult(message, text) {
+  message.classList.remove("is-processing");
+  message.removeAttribute("aria-busy");
+  message.textContent = text;
+}
+
 async function pollLlmRun(id, entryType = "url") {
   const message = $(`${entryType}EntryMessage`);
   for (let attempt = 0; attempt < 45; attempt += 1) {
@@ -694,20 +706,20 @@ async function pollLlmRun(id, entryType = "url") {
       sessionStorage.removeItem("jobadoodledoo-llm-run");
       renderLlmAvailability();
       if (run.status === "succeeded" || run.status === "duplicate") {
-        message.textContent = run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`;
+        showLlmResult(message, run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`);
         if (entryType === "paste") { $("pasteJobLink").value = ""; $("pasteSourceText").value = ""; }
         else $("llmJobLink").value = "";
         await loadApplications();
         if (run.application?.id) { state.expandedIds.add(run.application.id); render(); }
         await loadLlmSettings();
-      } else message.textContent = run.errorMessage || "Job entry failed.";
+      } else showLlmResult(message, run.errorMessage || "Job entry failed. Try again.");
       message.focus();
       return;
     }
-    message.textContent = run.status === "running" ? "Extracting job details..." : "Waiting to extract job details...";
+    showLlmProgress(message, run.status === "running" ? "Extracting job details..." : "Waiting to extract job details...");
     await new Promise((resolve) => setTimeout(resolve, Math.min(500 + attempt * 150, 2500)));
   }
-  message.textContent = "Still processing. Keep this tab open or return later.";
+  showLlmResult(message, "Still processing. Keep this tab open or return later.");
 }
 
 $("loginForm").addEventListener("submit", async (event) => {
