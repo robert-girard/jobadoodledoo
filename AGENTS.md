@@ -207,7 +207,7 @@ SQLite database manually.
 authenticated user. API keys are encrypted at rest, never returned by settings
 responses, and may only be submitted to the credential endpoint. URL entry
 runs persist status, source URLs, provider/model, reasoning effort, prompt version, token usage,
-and USD nano-unit cost. `user_pasted` runs additionally hold the raw posting
+elapsed duration, failure stage, safe failure description, and USD nano-unit cost. `user_pasted` runs additionally hold the raw posting
 text only in the encrypted, user/run-bound `llm_job_entry_run_sources` table
 while queued or running. Delete that temporary row at every terminal outcome,
 including restart-interrupted runs; never return or log the raw text. Never use

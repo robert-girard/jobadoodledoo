@@ -16,6 +16,7 @@ const {
   getLlmRun,
   listApplications,
   listLlmCosts,
+  listLlmRunMetrics,
   getProviderCredential,
   openDatabase,
   saveProviderCredential,
@@ -385,6 +386,13 @@ async function handleApi(req, res) {
     return send(res, 200, { groups });
   }
 
+  if (url.pathname === "/api/llm/metrics" && req.method === "GET") {
+    const groups = listLlmRunMetrics(getDb(), context.user.id).map((group) => ({
+      ...group, cost: { amount: nanosToDecimal(group.costAmountNanos), unit: group.costUnit }
+    }));
+    return send(res, 200, { groups });
+  }
+
   if (url.pathname === "/api/applications" && req.method === "POST") {
     return handleCreateApplication(req, res, context.user.id);
   }
@@ -424,7 +432,7 @@ function publicRun(userId, run) {
   const application = run.applicationId ? getApplicationForRun(userId, run.applicationId) : null;
   return {
     id: run.id, status: run.status, statusUrl: `/api/llm/job-entry-runs/${run.id}`, provider: run.provider, model: run.model, sourceMode: run.sourceMode,
-    promptVersion: run.promptVersion, reasoningEffort: run.reasoningEffort, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
+    promptVersion: run.promptVersion, reasoningEffort: run.reasoningEffort, durationMs: run.durationMs, failureStage: run.failureStage, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
     application, cost: { amount: nanosToDecimal(run.costAmountNanos), unit: run.costUnit }, promptTokens: run.promptTokens,
     completionTokens: run.completionTokens, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt
   };

@@ -113,7 +113,7 @@ test("opening a migration-1 database preserves legacy applications and applies a
 
     const db = openDatabase(databaseFile);
     try {
-      assert.deepEqual(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version), [1, 2, 3, 4, 5]);
+      assert.deepEqual(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version), [1, 2, 3, 4, 5, 6]);
       const user = findUser(db, { issuer: "issuer", subject: "subject" });
       assert.equal(listApplications(db, user.id)[0].company, "Legacy Co");
       assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'llm_job_entry_runs'").get().name, "llm_job_entry_runs");
@@ -123,5 +123,20 @@ test("opening a migration-1 database preserves legacy applications and applies a
     } finally {
       db.close();
     }
+  });
+});
+
+test("opening a database with pending migrations creates non-overwriting backups", async () => {
+  await withFiles(async ({ databaseFile }) => {
+    const legacy = new Database(databaseFile);
+    legacy.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL); INSERT INTO schema_migrations VALUES (1, 'initial', '2026-01-01T00:00:00.000Z');`);
+    legacy.close();
+    const firstBackup = `${databaseFile}.bak`;
+    await fs.writeFile(firstBackup, "existing backup");
+
+    const db = openDatabase(databaseFile);
+    db.close();
+    assert.equal(await fs.readFile(firstBackup, "utf8"), "existing backup");
+    assert.equal((await fs.stat(`${databaseFile}.bak1`)).isFile(), true);
   });
 });

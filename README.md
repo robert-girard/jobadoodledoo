@@ -171,6 +171,7 @@ Authenticated LLM endpoints are:
 - `PUT` / `DELETE` `/api/llm/providers/:provider/credential` (`openrouter` or `openai`)
 - `POST` `/api/llm/job-entry-runs`, `GET` `/api/llm/job-entry-runs/:id`
 - `GET` `/api/llm/costs`
+- `GET` `/api/llm/metrics` (grouped by source mode, provider, model, reasoning level, and outcome)
 
 Job pages are retrieved by a bounded server-side fallback: only public HTTP(S)
 addresses are allowed, redirects and response sizes are limited, private and
