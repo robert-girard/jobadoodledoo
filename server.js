@@ -382,13 +382,13 @@ async function handleApi(req, res) {
   }
 
   if (url.pathname === "/api/llm/costs" && req.method === "GET") {
-    const groups = listLlmCosts(getDb(), context.user.id).map((group) => ({ ...group, cost: { amount: nanosToDecimal(group.costAmountNanos), unit: group.unit } }));
+    const groups = listLlmCosts(getDb(), context.user.id).map((group) => ({ ...group, cost: publicCost(group.costAmountNanos, group.unit, group.costIsEstimated, group.costPricingVersion) }));
     return send(res, 200, { groups });
   }
 
   if (url.pathname === "/api/llm/metrics" && req.method === "GET") {
     const groups = listLlmRunMetrics(getDb(), context.user.id).map((group) => ({
-      ...group, cost: { amount: nanosToDecimal(group.costAmountNanos), unit: group.costUnit }
+      ...group, cost: publicCost(group.costAmountNanos, group.costUnit, group.costIsEstimated, group.costPricingVersion)
     }));
     return send(res, 200, { groups });
   }
@@ -433,9 +433,13 @@ function publicRun(userId, run) {
   return {
     id: run.id, status: run.status, statusUrl: `/api/llm/job-entry-runs/${run.id}`, provider: run.provider, model: run.model, sourceMode: run.sourceMode,
     promptVersion: run.promptVersion, reasoningEffort: run.reasoningEffort, durationMs: run.durationMs, failureStage: run.failureStage, warnings: run.warnings, errorCode: run.errorCode, errorMessage: run.errorMessage,
-    application, cost: { amount: nanosToDecimal(run.costAmountNanos), unit: run.costUnit }, promptTokens: run.promptTokens,
+    application, cost: publicCost(run.costAmountNanos, run.costUnit, run.costIsEstimated, run.costPricingVersion), promptTokens: run.promptTokens,
     completionTokens: run.completionTokens, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt
   };
+}
+
+function publicCost(amountNanos, unit, isEstimated, pricingVersion) {
+  return { amount: nanosToDecimal(amountNanos), unit, isEstimated: Boolean(isEstimated), pricingVersion: pricingVersion || null };
 }
 
 function getApplicationForRun(userId, applicationId) {

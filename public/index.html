@@ -186,7 +186,7 @@
             <label>Thinking level<select id="llmReasoningEffort"><option value="none">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Maximum</option></select></label>
             <label>Maximum accepted run cost (USD)<input id="llmMaxRunCostUsd" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" /></label>
             <label>Maximum run duration (seconds)<input id="llmMaxRunDurationSeconds" type="number" min="5" max="120" step="1" inputmode="numeric" /></label>
-            <p class="status-message">The run is cancelled if its whole-job time limit expires, including source fetch and repair. The app stops before a repair once known reported cost reaches this budget. Use an OpenRouter key credit limit as the hard provider-spend backstop.</p>
+            <p class="status-message">The run is cancelled if its whole-job time limit expires, including source fetch and repair. The app stops before a repair once known reported or estimated cost reaches this budget and flags a completed run above it. This is an app-side safeguard, not a hard provider-side spending cap. Use an OpenRouter key credit limit as the hard provider-spend backstop when using OpenRouter.</p>
             <button id="saveLlmSettings" type="button">Save settings</button>
             <p id="llmSettingsMessage" class="status-message" role="status"></p>
           </div>

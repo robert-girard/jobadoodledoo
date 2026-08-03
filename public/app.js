@@ -240,7 +240,12 @@ function renderLlmAvailability() {
 }
 
 function renderLlmCosts(groups) {
-  $("llmCosts").innerHTML = groups.length ? groups.map((group) => `<p><strong>${escapeHtml(group.model)}</strong> — ${escapeHtml(group.status)}: ${escapeHtml(group.cost.amount)} ${escapeHtml(group.cost.unit)} (${group.runCount} run${group.runCount === 1 ? "" : "s"})</p>`).join("") : "No recorded LLM costs.";
+  $("llmCosts").innerHTML = groups.length ? groups.map((group) => `<p><strong>${escapeHtml(group.model)}</strong> — ${escapeHtml(group.status)}: ${formatLlmCost(group.cost)} (${group.runCount} run${group.runCount === 1 ? "" : "s"})</p>`).join("") : "No recorded LLM costs.";
+}
+
+function formatLlmCost(cost, includeEstimateLabel = true) {
+  const amount = `${cost?.isEstimated ? "~" : ""}${escapeHtml(cost?.amount || "0")} ${escapeHtml(cost?.unit || "USD")}`;
+  return cost?.isEstimated && includeEstimateLabel ? `${amount} estimated` : amount;
 }
 
 function showView(view) {
@@ -436,7 +441,7 @@ function renderCard(app) {
           ${app.resumeUsed ? `<span class="badge">${escapeHtml(app.resumeUsed)}</span>` : ""}
           ${app.coverLetterSubmitted ? `<span class="badge">Cover letter</span>` : ""}
         </div>
-        ${app.llmGeneration ? `<p class="generation-meta">Generated with ${escapeHtml(app.llmGeneration.provider)} / ${escapeHtml(app.llmGeneration.model)} — ${escapeHtml(app.llmGeneration.cost.amount)} ${escapeHtml(app.llmGeneration.cost.unit)}</p>` : ""}
+        ${app.llmGeneration ? `<p class="generation-meta">Generated with ${escapeHtml(app.llmGeneration.provider)} / ${escapeHtml(app.llmGeneration.model)} — ${app.llmGeneration.cost?.isEstimated ? "Estimated cost: " : ""}${formatLlmCost(app.llmGeneration.cost, false)}</p>` : ""}
         ${preview ? `<p class="description">${escapeHtml(preview)}</p>` : ""}
         ${expanded ? renderExpandedDetails(app, mode) : ""}
       </div>
@@ -752,7 +757,7 @@ async function pollLlmRun(id, entryType = "url") {
       sessionStorage.removeItem("jobadoodledoo-llm-run");
       renderLlmAvailability();
       if (run.status === "succeeded" || run.status === "duplicate") {
-        showLlmResult(message, run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`);
+        showLlmResult(message, run.status === "duplicate" ? "An existing application was opened." : `Application created. ${run.cost?.isEstimated ? "Estimated cost" : "Cost"}: ${run.cost?.isEstimated ? "~" : ""}${run.cost.amount} ${run.cost.unit}.`);
         if (entryType === "paste") { $("pasteJobLink").value = ""; $("pasteSourceText").value = ""; }
         else $("llmJobLink").value = "";
         await loadApplications();

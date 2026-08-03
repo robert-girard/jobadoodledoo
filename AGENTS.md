@@ -213,9 +213,11 @@ while queued or running. Delete that temporary row at every terminal outcome,
 including restart-interrupted runs; never return or log the raw text. Never use
 `AGENT_TOKEN` or the external agent endpoint for in-process LLM entry. The
 curated providers are OpenRouter and OpenAI; OpenAI uses the Responses API and
-maps the UI's `max` thinking level to the API's `xhigh` effort. OpenAI token
-usage is retained, but USD cost is not estimated when the provider does not
-report it.
+maps the UI's `max` thinking level to the API's `xhigh` effort. OpenAI Luna and
+Terra USD costs are estimated with exact nano-unit arithmetic from returned
+token usage and a versioned Standard pricing table. Persist and expose the
+estimate marker and pricing version; keep OpenRouter's provider-reported cost
+behavior distinct.
 
 Normal tests must not call OpenRouter. `npm run test:llm:live` is an explicit
 opt-in command requiring `LLM_LIVE_TEST=1`,

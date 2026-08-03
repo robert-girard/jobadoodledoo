@@ -157,6 +157,26 @@ test("deleting a generated application preserves its historical run cost with a 
     assert.equal(deleteApplication(db, user.id, application.id), true);
     const stored = getLlmRun(db, user.id, run.id);
     assert.equal(stored.applicationId, null);
-    assert.deepEqual(listLlmCosts(db, user.id), [{ provider: "openrouter", model: "z-ai/glm-5.2", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, lastUsedAt: stored.createdAt }]);
+    assert.deepEqual(listLlmCosts(db, user.id), [{ provider: "openrouter", model: "z-ai/glm-5.2", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, costIsEstimated: false, costPricingVersion: null, lastUsedAt: stored.createdAt }]);
+  });
+});
+
+test("cost totals keep reported and differently versioned estimates in separate groups", async () => {
+  await withDatabase(async (db) => {
+    const user = testUser(db, "cost-groups");
+    const kinds = [
+      { id: "31313131-3131-4131-8131-313131313131", costIsEstimated: false, costPricingVersion: null },
+      { id: "32323232-3232-4232-8232-323232323232", costIsEstimated: true, costPricingVersion: "pricing-v1" },
+      { id: "33333333-3333-4333-8333-333333333333", costIsEstimated: true, costPricingVersion: "pricing-v2" }
+    ];
+    for (const kind of kinds) {
+      const run = createLlmRun(db, user.id, { idempotencyKey: kind.id, submittedUrl: `https://jobs.example.test/${kind.id}`,
+        canonicalUrl: `jobs.example.test/${kind.id}`, provider: "openai", model: "gpt-5.6-luna", promptVersion: "job-entry-v2",
+        dateApplied: "2026-08-03", applicationStatus: "applied" });
+      transitionLlmRun(db, user.id, run.id, "failed", { costAmountNanos: 100, ...kind });
+    }
+    const groups = listLlmCosts(db, user.id);
+    assert.equal(groups.length, 3);
+    assert.deepEqual(new Set(groups.map((group) => `${group.costIsEstimated}:${group.costPricingVersion}`)), new Set(["false:null", "true:pricing-v1", "true:pricing-v2"]));
   });
 });

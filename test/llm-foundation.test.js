@@ -6,7 +6,8 @@ const { getModel, OPENROUTER_MODELS } = require("../lib/llm/catalog");
 const { decryptCredential, encryptCredential, decryptRunSourceText, encryptRunSourceText, encryptionKeyFromEnv, keyHint } = require("../lib/llm/credential-crypto");
 const { availability, publicSettings, validateSettings } = require("../lib/llm/settings-service");
 const { buildUserMessage, describeContentShape, extractJob, parseStructuredPayload, structuredContent, validateCredential } = require("../lib/llm/providers/openrouter");
-const { extractJob: extractOpenAiJob, validateCredential: validateOpenAiCredential } = require("../lib/llm/providers/openai");
+const { extractJob: extractOpenAiJob, normalizeUsage: normalizeOpenAiUsage, validateCredential: validateOpenAiCredential } = require("../lib/llm/providers/openai");
+const { PRICING_VERSION, estimateOpenAiUsage } = require("../lib/llm/openai-pricing");
 const { extractionJsonSchema, validateExtraction } = require("../lib/llm/output-schema");
 const { PROMPT_VERSION, systemPrompt } = require("../lib/llm/prompt");
 const { Readable } = require("node:stream");
@@ -117,7 +118,55 @@ test("OpenAI extraction uses Responses structured output and selected thinking l
   assert.equal(request.text.format.type, "json_schema");
   assert.equal(request.text.format.name, "job_entry_extraction");
   assert.equal(request.store, false);
-  assert.deepEqual(result.usage, { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: null, raw: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } });
+  assert.deepEqual(result.usage, { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: "0.0004", costAmountNanos: 400000,
+    costIsEstimated: true, costPricingVersion: PRICING_VERSION, raw: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } });
+});
+
+test("OpenAI Luna and Terra estimates use exact versioned Standard rates", () => {
+  assert.deepEqual(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 100, output_tokens: 50 }), {
+    costAmountNanos: 400000, cost: "0.0004", costIsEstimated: true, costPricingVersion: PRICING_VERSION
+  });
+  assert.equal(estimateOpenAiUsage("gpt-5.6-terra", { input_tokens: 100, output_tokens: 50 }).costAmountNanos, 1000000);
+});
+
+test("OpenAI estimates distinguish cached reads and cache writes", () => {
+  const cached = estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 100, output_tokens: 0, input_tokens_details: { cached_tokens: 80 } });
+  assert.equal(cached.costAmountNanos, 28000);
+  const written = estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 100, output_tokens: 0, input_tokens_details: { cache_write_tokens: 80 } });
+  assert.equal(written.costAmountNanos, 120000);
+});
+
+test("OpenAI estimates apply long-context pricing to the full request", () => {
+  assert.equal(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 272000, output_tokens: 100 }).costAmountNanos, 272600000);
+  assert.equal(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 272001, output_tokens: 100 }).costAmountNanos, 544902000);
+});
+
+test("OpenAI estimates safely handle missing and malformed usage details", () => {
+  assert.equal(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 100, output_tokens: 0 }).costAmountNanos, 100000);
+  assert.equal(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 100, output_tokens: 0, input_tokens_details: { cached_tokens: 90, cache_write_tokens: 90 } }).costAmountNanos, 21500);
+  assert.equal(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: 100, output_tokens: 0, input_tokens_details: { cached_tokens: -1, cache_write_tokens: "bad" } }).costAmountNanos, 100000);
+  assert.equal(estimateOpenAiUsage("gpt-5.6-luna", { input_tokens: "100", output_tokens: 0 }), null);
+  assert.equal(estimateOpenAiUsage("gpt-future", { input_tokens: 100, output_tokens: 10 }), null);
+  assert.deepEqual(normalizeOpenAiUsage({ input_tokens: 100, output_tokens: 10, total_tokens: 110 }, "gpt-future"), {
+    promptTokens: 100, completionTokens: 10, totalTokens: 110, cost: null, costAmountNanos: null,
+    costIsEstimated: false, costPricingVersion: null, raw: { input_tokens: 100, output_tokens: 10, total_tokens: 110 }
+  });
+});
+
+test("OpenAI invalid structured output retains its estimated billable usage", async () => {
+  await assert.rejects(() => extractOpenAiJob({
+    apiKey: "secret", modelId: "gpt-5.6-terra", prompt: { system: "system", user: "user" }, schema: extractionJsonSchema(),
+    limits: { jobLink: "https://jobs.example.test/invalid" }, sourceContent: "TITLE: Invalid",
+    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => "request-2" }, json: async () => ({
+      id: "response-2", output_text: "not json", usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 }
+    }) })
+  }), (error) => {
+    assert.equal(error.code, "OUTPUT_INVALID");
+    assert.equal(error.runPatch.costAmountNanos, 1000000);
+    assert.equal(error.runPatch.costIsEstimated, true);
+    assert.equal(error.runPatch.costPricingVersion, PRICING_VERSION);
+    return true;
+  });
 });
 
 test("extraction schema and quality gate reject incomplete or untrusted output", () => {
