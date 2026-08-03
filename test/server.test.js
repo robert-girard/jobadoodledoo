@@ -12,7 +12,8 @@ process.env.DATA_DIR = dataDir;
 process.env.LLM_CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
 
 const { server, ensureStore, getDb, loadStore, normalizeUrlForMatch, setOpenRouterCredentialValidator } = require("../server");
-const { createLlmRun, findUser, transitionLlmRun } = require("../lib/database");
+const { createApplication, createLlmRun, deleteApplication, findUser, transitionLlmRun } = require("../lib/database");
+const { PRICING_VERSION } = require("../lib/llm/openai-pricing");
 
 let baseUrl;
 
@@ -174,9 +175,10 @@ test("LLM run and cost APIs remain user-scoped and expose only safe run data", a
   const user = findUser(getDb(), { username: "robert" });
   const created = createLlmRun(getDb(), user.id, {
     idempotencyKey: "99999999-9999-4999-8999-999999999999", submittedUrl: "https://jobs.example.test/llm", canonicalUrl: "jobs.example.test/llm",
-    dateApplied: "2026-07-13", applicationStatus: "applied", provider: "openrouter", model: "z-ai/glm-5.2", promptVersion: "job-entry-v1"
+    dateApplied: "2026-07-13", applicationStatus: "applied", provider: "openai", model: "gpt-5.6-luna", promptVersion: "job-entry-v1"
   });
-  transitionLlmRun(getDb(), user.id, created.id, "failed", { costAmountNanos: 1234567, costUnit: "USD", errorCode: "OUTPUT_INVALID", errorMessage: "The model returned incomplete job data" });
+  transitionLlmRun(getDb(), user.id, created.id, "failed", { costAmountNanos: 1234567, costUnit: "USD", costIsEstimated: true,
+    costPricingVersion: PRICING_VERSION, errorCode: "OUTPUT_INVALID", errorMessage: "The model returned incomplete job data" });
 
   const unauthenticated = await request(`/api/llm/job-entry-runs/${created.id}`);
   assert.equal(unauthenticated.response.status, 401);
@@ -184,11 +186,29 @@ test("LLM run and cost APIs remain user-scoped and expose only safe run data", a
   assert.equal(status.response.status, 200);
   assert.equal(status.body.run.errorCode, "OUTPUT_INVALID");
   assert.equal(status.body.run.cost.amount, "0.001234567");
+  assert.equal(status.body.run.cost.isEstimated, true);
+  assert.equal(status.body.run.cost.pricingVersion, PRICING_VERSION);
   assert.equal(JSON.stringify(status.body).includes("encrypted_api_key"), false);
 
   const costs = await request("/api/llm/costs", { headers });
   assert.equal(costs.response.status, 200);
-  assert.equal(costs.body.groups.some((group) => group.cost.amount === "0.001234567" && group.status === "failed"), true);
+  assert.equal(costs.body.groups.some((group) => group.cost.amount === "0.001234567" && group.cost.isEstimated === true && group.cost.pricingVersion === PRICING_VERSION && group.status === "failed"), true);
+  const metrics = await request("/api/llm/metrics", { headers });
+  assert.equal(metrics.response.status, 200);
+  assert.equal(metrics.body.groups.some((group) => group.cost.isEstimated === true && group.cost.pricingVersion === PRICING_VERSION), true);
+
+  const application = createApplication(getDb(), user.id, { dateApplied: "2026-07-13", source: "Example", jobLink: "https://jobs.example.test/generated-cost", company: "Example", role: "Engineer", workMode: "unknown", status: "applied" });
+  const succeeded = createLlmRun(getDb(), user.id, { idempotencyKey: "89898989-8989-4989-8989-898989898989", submittedUrl: application.jobLink,
+    canonicalUrl: "jobs.example.test/generated-cost", dateApplied: application.dateApplied, applicationStatus: application.status,
+    provider: "openai", model: "gpt-5.6-luna", promptVersion: "job-entry-v2" });
+  transitionLlmRun(getDb(), user.id, succeeded.id, "running");
+  transitionLlmRun(getDb(), user.id, succeeded.id, "succeeded", { applicationId: application.id, costAmountNanos: 400000,
+    costUnit: "USD", costIsEstimated: true, costPricingVersion: PRICING_VERSION });
+  const applications = await request("/api/applications", { headers });
+  const generated = applications.body.applications.find((item) => item.id === application.id);
+  assert.equal(generated.llmGeneration.cost.isEstimated, true);
+  assert.equal(generated.llmGeneration.cost.pricingVersion, PRICING_VERSION);
+  deleteApplication(getDb(), user.id, application.id);
 });
 
 test("LLM run submission returns configuration guidance before any provider call", async () => {

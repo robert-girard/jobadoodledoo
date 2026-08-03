@@ -7,7 +7,10 @@ const state = {
   oidcUser: null,
   me: null,
   llmSettings: null,
-  activeRunId: null
+  activeRunId: null,
+  llmCountdownTimer: null,
+  llmCountdownDeadline: 0,
+  llmCountdownMessage: null
 };
 
 const fields = [
@@ -178,22 +181,35 @@ async function loadLlmSettings() {
   renderLlmCosts(costs.groups || []);
 }
 
-function renderLlmSettings() {
+function renderLlmSettings(providerOverride = null, modelOverride = null) {
   const settings = state.llmSettings;
   if (!settings) return;
   $("llmEnabled").checked = settings.enabled;
-  $("llmProvider").value = settings.activeProvider;
+  const providerSelect = $("llmProvider");
+  providerSelect.innerHTML = `<option value="">Select provider</option>${(settings.providers || []).filter((provider) => provider.functional).map((provider) => `<option value="${escapeAttribute(provider.id)}">${escapeHtml(provider.label)}</option>`).join("")}`;
+  const selectedProviderId = providerOverride ?? settings.activeProvider;
+  $("llmProvider").value = selectedProviderId;
+  $("llmReasoningEffort").value = settings.activeReasoningEffort || "medium";
   $("llmMaxRunCostUsd").value = settings.maxRunCostUsd;
   $("llmMaxRunDurationSeconds").value = settings.maxRunDurationSeconds;
-  const openrouter = settings.providers.find((provider) => provider.id === "openrouter");
-  $("llmModel").innerHTML = `<option value="">Select model</option>${(openrouter?.models || []).map((model) => `<option value="${escapeAttribute(model.id)}" ${model.id === settings.activeModel ? "selected" : ""} ${model.available ? "" : "disabled"}>${escapeHtml(model.label)}</option>`).join("")}`;
-  $("openrouterCredentialStatus").textContent = openrouter?.configured ? `Configured (ending ${openrouter.keyHint || "unknown"}); ${openrouter.validationStatus}.` : "No key configured.";
+  const activeProvider = settings.providers.find((provider) => provider.id === selectedProviderId) || settings.providers.find((provider) => provider.functional);
+  const selectedModel = modelOverride ?? (selectedProviderId === settings.activeProvider ? settings.activeModel : "");
+  $("llmModel").innerHTML = `<option value="">Select model</option>${(activeProvider?.models || []).map((model) => `<option value="${escapeAttribute(model.id)}" ${model.id === selectedModel ? "selected" : ""} ${model.available ? "" : "disabled"}>${escapeHtml(model.label)}</option>`).join("")}`;
+  const activeModel = activeProvider?.models?.find((model) => model.id === selectedModel);
+  const reasoningEfforts = activeModel?.reasoningEfforts || [];
+  const reasoningLabel = $("llmReasoningEffort").closest("label");
+  reasoningLabel.hidden = reasoningEfforts.length === 0;
+  $("llmReasoningEffort").innerHTML = reasoningEfforts.map((effort) => `<option value="${effort}">${capitalize(effort)}</option>`).join("");
+  if (reasoningEfforts.length) $("llmReasoningEffort").value = reasoningEfforts.includes(settings.activeReasoningEffort) ? settings.activeReasoningEffort : reasoningEfforts[0];
+  const providerLabel = activeProvider?.label || "Provider";
+  $("llmCredentialTitle").textContent = `${providerLabel} API key`;
+  $("openrouterCredentialStatus").textContent = activeProvider?.configured ? `Configured (ending ${activeProvider.keyHint || "unknown"}); ${activeProvider.validationStatus}.` : "No key configured.";
   const keyInput = $("openrouterKey");
-  if (openrouter?.configured && document.activeElement !== keyInput) {
+  if (activeProvider?.configured && document.activeElement !== keyInput) {
     keyInput.value = MASKED_CREDENTIAL;
     keyInput.readOnly = true;
     keyInput.dataset.masked = "true";
-  } else if (!openrouter?.configured) {
+  } else if (!activeProvider?.configured) {
     keyInput.value = "";
     keyInput.readOnly = false;
     delete keyInput.dataset.masked;
@@ -224,7 +240,12 @@ function renderLlmAvailability() {
 }
 
 function renderLlmCosts(groups) {
-  $("llmCosts").innerHTML = groups.length ? groups.map((group) => `<p><strong>${escapeHtml(group.model)}</strong> — ${escapeHtml(group.status)}: ${escapeHtml(group.cost.amount)} ${escapeHtml(group.cost.unit)} (${group.runCount} run${group.runCount === 1 ? "" : "s"})</p>`).join("") : "No recorded LLM costs.";
+  $("llmCosts").innerHTML = groups.length ? groups.map((group) => `<p><strong>${escapeHtml(group.model)}</strong> — ${escapeHtml(group.status)}: ${formatLlmCost(group.cost)} (${group.runCount} run${group.runCount === 1 ? "" : "s"})</p>`).join("") : "No recorded LLM costs.";
+}
+
+function formatLlmCost(cost, includeEstimateLabel = true) {
+  const amount = `${cost?.isEstimated ? "~" : ""}${escapeHtml(cost?.amount || "0")} ${escapeHtml(cost?.unit || "USD")}`;
+  return cost?.isEstimated && includeEstimateLabel ? `${amount} estimated` : amount;
 }
 
 function showView(view) {
@@ -420,7 +441,7 @@ function renderCard(app) {
           ${app.resumeUsed ? `<span class="badge">${escapeHtml(app.resumeUsed)}</span>` : ""}
           ${app.coverLetterSubmitted ? `<span class="badge">Cover letter</span>` : ""}
         </div>
-        ${app.llmGeneration ? `<p class="generation-meta">Generated with ${escapeHtml(app.llmGeneration.provider)} / ${escapeHtml(app.llmGeneration.model)} — ${escapeHtml(app.llmGeneration.cost.amount)} ${escapeHtml(app.llmGeneration.cost.unit)}</p>` : ""}
+        ${app.llmGeneration ? `<p class="generation-meta">Generated with ${escapeHtml(app.llmGeneration.provider)} / ${escapeHtml(app.llmGeneration.model)} — ${app.llmGeneration.cost?.isEstimated ? "Estimated cost: " : ""}${formatLlmCost(app.llmGeneration.cost, false)}</p>` : ""}
         ${preview ? `<p class="description">${escapeHtml(preview)}</p>` : ""}
         ${expanded ? renderExpandedDetails(app, mode) : ""}
       </div>
@@ -610,7 +631,7 @@ function formatDateTime(value) {
 async function saveLlmSettings() {
   $("llmSettingsMessage").textContent = "Saving settings...";
   try {
-    state.llmSettings = await api("/api/llm/settings", { method: "PUT", body: JSON.stringify({ enabled: $("llmEnabled").checked, activeProvider: $("llmProvider").value, activeModel: $("llmModel").value, maxRunCostUsd: $("llmMaxRunCostUsd").value, maxRunDurationSeconds: $("llmMaxRunDurationSeconds").value }) });
+    state.llmSettings = await api("/api/llm/settings", { method: "PUT", body: JSON.stringify({ enabled: $("llmEnabled").checked, activeProvider: $("llmProvider").value, activeModel: $("llmModel").value, activeReasoningEffort: $("llmReasoningEffort").value, maxRunCostUsd: $("llmMaxRunCostUsd").value, maxRunDurationSeconds: $("llmMaxRunDurationSeconds").value }) });
     renderLlmSettings();
     renderLlmAvailability();
     $("llmSettingsMessage").textContent = "Settings saved.";
@@ -622,7 +643,8 @@ async function saveOpenrouterKey() {
   if (!apiKey || $("openrouterKey").dataset.masked) { $("llmSettingsMessage").textContent = "Enter a new API key to replace the existing key."; return; }
   $("llmSettingsMessage").textContent = "Validating key...";
   try {
-    state.llmSettings = await api("/api/llm/providers/openrouter/credential", { method: "PUT", body: JSON.stringify({ apiKey }) });
+    const provider = $("llmProvider").value || "openrouter";
+    state.llmSettings = await api(`/api/llm/providers/${encodeURIComponent(provider)}/credential`, { method: "PUT", body: JSON.stringify({ apiKey }) });
     $("openrouterKey").value = "";
     renderLlmSettings(); renderLlmAvailability();
     $("llmSettingsMessage").textContent = "API key saved and validated.";
@@ -631,7 +653,8 @@ async function saveOpenrouterKey() {
 
 async function removeOpenrouterKey() {
   try {
-    await api("/api/llm/providers/openrouter/credential", { method: "DELETE" });
+    const provider = $("llmProvider").value || "openrouter";
+    await api(`/api/llm/providers/${encodeURIComponent(provider)}/credential`, { method: "DELETE" });
     await loadLlmSettings();
     $("llmSettingsMessage").textContent = "API key removed.";
   } catch (error) { $("llmSettingsMessage").textContent = error.message; }
@@ -647,6 +670,7 @@ async function submitUrlEntry() {
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("urlEntryMessage").textContent = error.message; return; }
   showLlmProgress($("urlEntryMessage"), "Queueing job entry...");
+  startLlmCountdown($("urlEntryMessage"));
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
@@ -666,6 +690,7 @@ async function submitPasteEntry() {
   try { payload.idempotencyKey = createIdempotencyKey(); }
   catch (error) { $("pasteEntryMessage").textContent = error.message; return; }
   showLlmProgress($("pasteEntryMessage"), "Queueing pasted job posting...");
+  startLlmCountdown($("pasteEntryMessage"));
   try {
     const data = await api("/api/llm/job-entry-runs", { method: "POST", body: JSON.stringify(payload) });
     state.activeRunId = data.run.id;
@@ -688,13 +713,39 @@ function createIdempotencyKey() {
 function showLlmProgress(message, text) {
   message.classList.add("is-processing");
   message.setAttribute("aria-busy", "true");
-  message.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>${escapeHtml(text)}</span>`;
+  message.dataset.progressText = text;
+  message.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span data-llm-progress-text>${escapeHtml(text)}</span>`;
+  updateLlmCountdown(message);
 }
 
 function showLlmResult(message, text) {
+  stopLlmCountdown();
   message.classList.remove("is-processing");
   message.removeAttribute("aria-busy");
   message.textContent = text;
+}
+
+function startLlmCountdown(message) {
+  stopLlmCountdown();
+  const duration = Number(state.llmSettings?.maxRunDurationSeconds || 60);
+  state.llmCountdownMessage = message;
+  state.llmCountdownDeadline = Date.now() + Math.max(1, duration) * 1000;
+  updateLlmCountdown(message);
+  state.llmCountdownTimer = setInterval(() => updateLlmCountdown(message), 250);
+}
+
+function updateLlmCountdown(message) {
+  if (!message || state.llmCountdownMessage !== message) return;
+  const remaining = Math.max(0, Math.ceil((state.llmCountdownDeadline - Date.now()) / 1000));
+  const text = message.querySelector("[data-llm-progress-text]");
+  if (text) text.textContent = `${message.dataset.progressText || "Processing..."} (${remaining}s remaining)`;
+}
+
+function stopLlmCountdown() {
+  if (state.llmCountdownTimer) clearInterval(state.llmCountdownTimer);
+  state.llmCountdownTimer = null;
+  state.llmCountdownDeadline = 0;
+  state.llmCountdownMessage = null;
 }
 
 async function pollLlmRun(id, entryType = "url") {
@@ -706,7 +757,7 @@ async function pollLlmRun(id, entryType = "url") {
       sessionStorage.removeItem("jobadoodledoo-llm-run");
       renderLlmAvailability();
       if (run.status === "succeeded" || run.status === "duplicate") {
-        showLlmResult(message, run.status === "duplicate" ? "An existing application was opened." : `Application created. Cost: ${run.cost.amount} ${run.cost.unit}.`);
+        showLlmResult(message, run.status === "duplicate" ? "An existing application was opened." : `Application created. ${run.cost?.isEstimated ? "Estimated cost" : "Cost"}: ${run.cost?.isEstimated ? "~" : ""}${run.cost.amount} ${run.cost.unit}.`);
         if (entryType === "paste") { $("pasteJobLink").value = ""; $("pasteSourceText").value = ""; }
         else $("llmJobLink").value = "";
         await loadApplications();
@@ -780,6 +831,8 @@ $("manualTab").addEventListener("keydown", handleEntryTabKeydown);
 $("urlTab").addEventListener("keydown", handleEntryTabKeydown);
 $("pasteTab").addEventListener("keydown", handleEntryTabKeydown);
 $("saveLlmSettings").addEventListener("click", saveLlmSettings);
+$("llmProvider").addEventListener("change", (event) => renderLlmSettings(event.currentTarget.value));
+$("llmModel").addEventListener("change", (event) => renderLlmSettings($("llmProvider").value, event.currentTarget.value));
 $("saveOpenrouterKey").addEventListener("click", saveOpenrouterKey);
 $("removeOpenrouterKey").addEventListener("click", removeOpenrouterKey);
 $("openrouterKey").addEventListener("focus", (event) => {
@@ -792,8 +845,8 @@ $("openrouterKey").addEventListener("focus", (event) => {
 });
 $("openrouterKey").addEventListener("blur", (event) => {
   const input = event.currentTarget;
-  const openrouter = state.llmSettings?.providers?.find((provider) => provider.id === "openrouter");
-  if (!input.value && openrouter?.configured) {
+  const activeProvider = state.llmSettings?.providers?.find((provider) => provider.id === $("llmProvider").value);
+  if (!input.value && activeProvider?.configured) {
     input.value = MASKED_CREDENTIAL;
     input.readOnly = true;
     input.dataset.masked = "true";

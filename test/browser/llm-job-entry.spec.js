@@ -11,10 +11,13 @@ test("Settings exposes curated models and disabled URL entry explains setup", as
   await signIn(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "LLM-assisted entry" })).toBeVisible();
-  await expect(page.getByLabel("OpenRouter model")).toContainText("Kimi K2.5");
+  await expect(page.getByLabel("Model")).toContainText("Kimi K2.5");
   await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
   await expect(page.getByText("Anthropic — coming later")).toBeVisible();
-  await expect(page.getByText("OpenAI — coming later")).toBeVisible();
+  await expect(page.getByLabel("Active provider")).toContainText("OpenAI");
+  await page.getByLabel("Active provider").selectOption("openai");
+  await expect(page.getByLabel("Model")).toContainText("GPT 5.6 Luna");
+  await page.getByLabel("Active provider").selectOption("openrouter");
 
   await page.getByRole("button", { name: "Applications" }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
@@ -99,7 +102,7 @@ test("URL entry falls back when randomUUID is unavailable, polls once, and rende
     sourceUrls: ["https://jobs.example.test/platform"], company: "Example Co", companySite: "", role: "Platform Engineer", salary: "",
     workMode: "unknown", officeFrequency: "", jobDescription: "", resumeUsed: "", coverLetterSubmitted: false, coverLetterNotes: "", status: "applied", notes: "",
     jobDetails: { summary: ["Platform role context.", "Reliable delivery ownership."], responsibilities: [], requiredQualifications: [], preferredQualifications: [], educationExperience: [], benefits: [], compensation: [], workMode: [], hiringNotes: [], sourceNotes: ["Source: jobs.example.test"] },
-    llmGeneration: { provider: "openrouter", model: "z-ai/glm-5.2", cost: { amount: "0.00125", unit: "USD" } }
+    llmGeneration: { provider: "openai", model: "gpt-5.6-luna", cost: { amount: "0.00905", unit: "USD", isEstimated: true, pricingVersion: "gpt-5.6-standard-2026-07-09" } }
   };
   const settings = {
     enabled: true, activeProvider: "openrouter", activeModel: "z-ai/glm-5.2", maxRunCostUsd: "0.25", maxRunDurationSeconds: 60, availability: { available: true, reasons: [] },
@@ -110,7 +113,7 @@ test("URL entry falls back when randomUUID is unavailable, polls once, and rende
   await page.addInitScript(() => Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: undefined }));
   await signIn(page);
   await page.route("**/api/llm/settings", (route) => route.fulfill({ json: settings }));
-  await page.route("**/api/llm/costs", (route) => route.fulfill({ json: { groups: [] } }));
+  await page.route("**/api/llm/costs", (route) => route.fulfill({ json: { groups: [{ provider: "openai", model: "gpt-5.6-luna", status: "succeeded", runCount: 1, cost: { amount: "0.00905", unit: "USD", isEstimated: true, pricingVersion: "gpt-5.6-standard-2026-07-09" } }] } }));
   await page.route("**/api/applications", (route) => route.fulfill({ json: { applications: [generated] } }));
   await page.route("**/api/llm/job-entry-runs**", async (route) => {
     if (route.request().method() === "POST") {
@@ -118,19 +121,20 @@ test("URL entry falls back when randomUUID is unavailable, polls once, and rende
       submitted = route.request().postDataJSON();
       return route.fulfill({ status: 202, json: { run: { id: "run-1" } } });
     }
-    return route.fulfill({ json: { run: { id: "run-1", status: "succeeded", cost: { amount: "0.00125", unit: "USD" }, application: generated, warnings: [] } } });
+    return route.fulfill({ json: { run: { id: "run-1", status: "succeeded", cost: { amount: "0.00905", unit: "USD", isEstimated: true, pricingVersion: "gpt-5.6-standard-2026-07-09" }, application: generated, warnings: [] } } });
   });
 
   await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("#llmCosts")).toContainText("~0.00905 USD estimated");
   await page.getByRole("button", { name: "Applications" }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
   await page.getByRole("tab", { name: "Add via URL" }).click();
   await page.getByLabel("Job URL").fill(generated.jobLink);
   await page.getByRole("button", { name: "Create from URL" }).click();
 
-  await expect(page.getByText("Application created. Cost: 0.00125 USD.")).toBeFocused();
+  await expect(page.getByText("Application created. Estimated cost: ~0.00905 USD.")).toBeFocused();
   await expect(page.getByText("Example Co - Platform Engineer")).toBeVisible();
-  await expect(page.getByText("Generated with openrouter / z-ai/glm-5.2 — 0.00125 USD")).toBeVisible();
+  await expect(page.getByText("Generated with openai / gpt-5.6-luna — Estimated cost: ~0.00905 USD")).toBeVisible();
   await expect(page.getByLabel("Job URL")).toHaveValue("");
   expect(runPosts).toBe(1);
   expect(submitted.idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i);

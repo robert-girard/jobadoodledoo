@@ -6,6 +6,7 @@ const test = require("node:test");
 const database = require("../lib/database");
 const { encryptCredential } = require("../lib/llm/credential-crypto");
 const { createRunService, configuredConcurrency, decimalToNanos, nanosToDecimal, runLogEvent } = require("../lib/llm/run-service");
+const { PRICING_VERSION } = require("../lib/llm/openai-pricing");
 
 const key = Buffer.alloc(32, 3);
 const env = { LLM_CREDENTIAL_ENCRYPTION_KEY: key.toString("base64") };
@@ -73,7 +74,7 @@ test("run service is idempotent, creates one application, and preserves exact pr
     assert.equal(calls.length, 1);
     assert.match(calls[0].sourceContent, /VISIBLE TEXT/);
     assert.equal(calls[0].limits.timeoutMs <= 60_000 && calls[0].limits.timeoutMs > 59_900, true);
-    assert.deepEqual(database.listLlmCosts(db, user.id), [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, lastUsedAt: run.createdAt }]);
+    assert.deepEqual(database.listLlmCosts(db, user.id), [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, costIsEstimated: false, costPricingVersion: null, lastUsedAt: run.createdAt }]);
   });
 });
 
@@ -176,6 +177,29 @@ test("run service repairs malformed extraction once without another web-search r
     assert.equal(run.status, "succeeded");
     assert.equal(run.costAmountNanos, 11234567);
     assert.deepEqual(run.providerRequestIds, ["initial", "request-1"]);
+  });
+});
+
+test("repair aggregation sums estimated cost and preserves matching pricing metadata", async () => {
+  await withService(async ({ db, user }) => {
+    let calls = 0;
+    const service = createRunService({ database: { ...database, db }, env, pageFetcher, schedule: () => {}, provider: { extractJob: async (input) => {
+      calls += 1;
+      const usage = calls === 1
+        ? { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: "0.001", costIsEstimated: true, costPricingVersion: PRICING_VERSION, raw: { input_tokens: 100, output_tokens: 50 } }
+        : { promptTokens: 200, completionTokens: 100, totalTokens: 300, cost: "0.002", costIsEstimated: true, costPricingVersion: PRICING_VERSION, raw: { input_tokens: 200, output_tokens: 100 } };
+      if (calls === 1) return { payload: { malformed: true }, usage, providerRequestIds: ["initial"], warnings: [] };
+      return { ...successfulResult(input.jobLink), usage, providerRequestIds: ["repair"] };
+    } } });
+    const result = service.enqueue({ userId: user.id, jobLink: "https://jobs.example.test/estimated-repair", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "56565656-5656-4656-8656-565656565656" });
+    await service.processOne();
+    const run = database.getLlmRun(db, user.id, result.run.id);
+    assert.equal(run.status, "succeeded");
+    assert.equal(run.costAmountNanos, 3000000);
+    assert.equal(run.costIsEstimated, true);
+    assert.equal(run.costPricingVersion, PRICING_VERSION);
+    assert.equal(run.promptTokens, 300);
+    assert.deepEqual(run.providerRequestIds, ["initial", "repair"]);
   });
 });
 
