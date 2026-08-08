@@ -16,7 +16,7 @@ async function withService(fn) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jobadoodledoo-llm-runs-"));
   const db = database.openDatabase(path.join(dir, "test.sqlite"));
   const user = database.upsertUser(db, { issuer: "test", subject: "user", preferredUsername: "user" });
-  database.updateUserSettings(db, user.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash" } });
+  database.updateUserSettings(db, user.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash-0731" } });
   database.saveProviderCredential(db, user.id, "openrouter", { encrypted_api_key: encryptCredential("secret", { userId: user.id, provider: "openrouter", key }), key_hint: "cret", validation_status: "valid", validated_at: new Date().toISOString() });
   const calls = [];
   const provider = { extractJob: async (input) => { calls.push(input); return successfulResult(input.jobLink); } };
@@ -74,7 +74,7 @@ test("run service is idempotent, creates one application, and preserves exact pr
     assert.equal(calls.length, 1);
     assert.match(calls[0].sourceContent, /VISIBLE TEXT/);
     assert.equal(calls[0].limits.timeoutMs <= 60_000 && calls[0].limits.timeoutMs > 59_900, true);
-    assert.deepEqual(database.listLlmCosts(db, user.id), [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, costIsEstimated: false, costPricingVersion: null, lastUsedAt: run.createdAt }]);
+    assert.deepEqual(database.listLlmCosts(db, user.id), [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash-0731", unit: "USD", status: "succeeded", runCount: 1, costAmountNanos: 1234567, costIsEstimated: false, costPricingVersion: null, lastUsedAt: run.createdAt }]);
   });
 });
 
@@ -223,7 +223,7 @@ test("a failed repair retains the initial billable attempt cost", async () => {
 
 test("cost budget stops an invalid extraction before a repair request", async () => {
   await withService(async ({ db, user }) => {
-    database.updateUserSettings(db, user.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash", maxRunCostUsd: "0.25" } });
+    database.updateUserSettings(db, user.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash-0731", maxRunCostUsd: "0.25" } });
     let calls = 0;
     const service = createRunService({ database: { ...database, db }, env, pageFetcher, schedule: () => {}, provider: { extractJob: async () => {
       calls += 1;
@@ -241,7 +241,7 @@ test("cost budget stops an invalid extraction before a repair request", async ()
 
 test("cost budget rejects a completed extraction over the configured amount", async () => {
   await withService(async ({ db, user }) => {
-    database.updateUserSettings(db, user.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash", maxRunCostUsd: "0.25" } });
+    database.updateUserSettings(db, user.id, { llm: { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash-0731", maxRunCostUsd: "0.25" } });
     const service = createRunService({ database: { ...database, db }, env, pageFetcher, schedule: () => {}, provider: { extractJob: async (input) => ({ ...successfulResult(input.jobLink), usage: { cost: "0.250000001", raw: {} } }) } });
     const result = service.enqueue({ userId: user.id, jobLink: "https://jobs.example.test/budget-complete", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "22222222-2222-4222-8222-222222222222" });
     await service.processOne();

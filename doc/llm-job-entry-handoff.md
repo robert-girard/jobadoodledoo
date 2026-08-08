@@ -219,9 +219,9 @@ provider keys unreadable. Encryption-key rotation needs decrypt-and-reencrypt
 migration; changing the variable alone loses access to stored credentials.
 
 The OpenRouter catalog retains moonshotai/kimi-k2.5, z-ai/glm-5.2,
-deepseek/deepseek-v4-flash, and minimax/minimax-m2.7, but only DeepSeek V4
-Flash is enabled after v2 compatibility checks. Kimi, GLM, and MiniMax remain
-visible but disabled pending a structured-output fix or replacement.
+deepseek/deepseek-v4-flash-0731, and minimax/minimax-m2.7, but only DeepSeek V4
+Flash 0731 is enabled after v2 compatibility checks. Kimi, GLM, and MiniMax
+remain visible but disabled pending a structured-output fix or replacement.
 Anthropic/OpenAI are disabled placeholders. Server tools were unreliable in
 credentialed testing, so v1 uses the bounded application-owned fetch path. See
 [live spike evidence](./openrouter-live-spike-2026-07-13.md) and

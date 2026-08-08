@@ -49,13 +49,13 @@ test("credential encryption key must be a canonical base64 32-byte secret", () =
 
 test("catalog retains requested families and enables only v2-verified structured-output models", () => {
   assert.deepEqual(OPENROUTER_MODELS.map((model) => model.family), ["Kimi", "Kimi", "GLM", "DeepSeek", "MiniMax"]);
-  assert.deepEqual(OPENROUTER_MODELS.filter((model) => model.available).map((model) => model.id), ["moonshotai/kimi-k3", "deepseek/deepseek-v4-flash"]);
+  assert.deepEqual(OPENROUTER_MODELS.filter((model) => model.available).map((model) => model.id), ["moonshotai/kimi-k3", "deepseek/deepseek-v4-flash-0731"]);
   for (const model of OPENROUTER_MODELS) assert.equal(getModel("openrouter", model.id), model);
   assert.equal(getModel("anthropic", OPENROUTER_MODELS[0].id), null);
 });
 
 test("settings validates catalog membership and reports deterministic setup gaps", () => {
-  const selected = { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash", maxRunCostUsd: "0.25", maxRunDurationSeconds: 60 };
+  const selected = { enabled: true, activeProvider: "openrouter", activeModel: "deepseek/deepseek-v4-flash-0731", maxRunCostUsd: "0.25", maxRunDurationSeconds: 60 };
   assert.deepEqual(validateSettings(selected), { ...selected, activeReasoningEffort: "medium" });
   assert.throws(() => validateSettings({ ...selected, activeModel: "untrusted/model" }), /does not belong/);
   assert.throws(() => validateSettings({ ...selected, activeProvider: "openai" }), /does not belong/);
