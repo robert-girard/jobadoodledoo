@@ -201,6 +201,10 @@ function renderLlmSettings(providerOverride = null, modelOverride = null) {
   reasoningLabel.hidden = reasoningEfforts.length === 0;
   $("llmReasoningEffort").innerHTML = reasoningEfforts.map((effort) => `<option value="${effort}">${capitalize(effort)}</option>`).join("");
   if (reasoningEfforts.length) $("llmReasoningEffort").value = reasoningEfforts.includes(settings.activeReasoningEffort) ? settings.activeReasoningEffort : reasoningEfforts[0];
+  renderLlmCredential(activeProvider);
+}
+
+function renderLlmCredential(activeProvider) {
   const providerLabel = activeProvider?.label || "Provider";
   $("llmCredentialTitle").textContent = `${providerLabel} API key`;
   $("openrouterCredentialStatus").textContent = activeProvider?.configured ? `Configured (ending ${activeProvider.keyHint || "unknown"}); ${activeProvider.validationStatus}.` : "No key configured.";
@@ -638,26 +642,46 @@ async function saveLlmSettings() {
   } catch (error) { $("llmSettingsMessage").textContent = error.message; }
 }
 
-async function saveOpenrouterKey() {
-  const apiKey = $("openrouterKey").value.trim();
-  if (!apiKey || $("openrouterKey").dataset.masked) { $("llmSettingsMessage").textContent = "Enter a new API key to replace the existing key."; return; }
-  $("llmSettingsMessage").textContent = "Validating key...";
-  try {
-    const provider = $("llmProvider").value || "openrouter";
-    state.llmSettings = await api(`/api/llm/providers/${encodeURIComponent(provider)}/credential`, { method: "PUT", body: JSON.stringify({ apiKey }) });
-    $("openrouterKey").value = "";
-    renderLlmSettings(); renderLlmAvailability();
-    $("llmSettingsMessage").textContent = "API key saved and validated.";
-  } catch (error) { $("llmSettingsMessage").textContent = error.message; }
+function setCredentialMessage(text, isError = false) {
+  const message = $("llmCredentialMessage");
+  message.classList.toggle("error", isError);
+  message.textContent = text;
 }
 
-async function removeOpenrouterKey() {
+async function saveProviderKey() {
+  const apiKey = $("openrouterKey").value.trim();
+  if (!apiKey || $("openrouterKey").dataset.masked) {
+    setCredentialMessage("Enter an API key to save.", true);
+    return;
+  }
+  const provider = $("llmProvider").value || "openrouter";
+  const stillSelected = () => provider === ($("llmProvider").value || "openrouter");
+  $("saveOpenrouterKey").disabled = true;
+  $("removeOpenrouterKey").disabled = true;
+  setCredentialMessage("Validating key...");
+  try {
+    state.llmSettings = await api(`/api/llm/providers/${encodeURIComponent(provider)}/credential`, { method: "PUT", body: JSON.stringify({ apiKey }) });
+    if (stillSelected()) {
+      $("openrouterKey").value = "";
+      renderLlmCredential(state.llmSettings.providers.find((item) => item.id === provider));
+      setCredentialMessage("API key saved and validated.");
+    }
+    renderLlmAvailability();
+  } catch (error) {
+    if (stillSelected()) setCredentialMessage(error.message, true);
+  } finally {
+    $("saveOpenrouterKey").disabled = false;
+    $("removeOpenrouterKey").disabled = false;
+  }
+}
+
+async function removeProviderKey() {
   try {
     const provider = $("llmProvider").value || "openrouter";
     await api(`/api/llm/providers/${encodeURIComponent(provider)}/credential`, { method: "DELETE" });
     await loadLlmSettings();
-    $("llmSettingsMessage").textContent = "API key removed.";
-  } catch (error) { $("llmSettingsMessage").textContent = error.message; }
+    setCredentialMessage("API key removed.");
+  } catch (error) { setCredentialMessage(error.message, true); }
 }
 
 async function submitUrlEntry() {
@@ -831,10 +855,13 @@ $("manualTab").addEventListener("keydown", handleEntryTabKeydown);
 $("urlTab").addEventListener("keydown", handleEntryTabKeydown);
 $("pasteTab").addEventListener("keydown", handleEntryTabKeydown);
 $("saveLlmSettings").addEventListener("click", saveLlmSettings);
-$("llmProvider").addEventListener("change", (event) => renderLlmSettings(event.currentTarget.value));
+$("llmProvider").addEventListener("change", (event) => {
+  setCredentialMessage("");
+  renderLlmSettings(event.currentTarget.value);
+});
 $("llmModel").addEventListener("change", (event) => renderLlmSettings($("llmProvider").value, event.currentTarget.value));
-$("saveOpenrouterKey").addEventListener("click", saveOpenrouterKey);
-$("removeOpenrouterKey").addEventListener("click", removeOpenrouterKey);
+$("saveOpenrouterKey").addEventListener("click", saveProviderKey);
+$("removeOpenrouterKey").addEventListener("click", removeProviderKey);
 $("openrouterKey").addEventListener("focus", (event) => {
   const input = event.currentTarget;
   if (input.dataset.masked) {

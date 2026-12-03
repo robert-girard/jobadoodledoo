@@ -14,6 +14,7 @@ process.env.LLM_CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64
 const { server, ensureStore, getDb, loadStore, normalizeUrlForMatch, setOpenRouterCredentialValidator } = require("../server");
 const { createApplication, createLlmRun, deleteApplication, findUser, transitionLlmRun } = require("../lib/database");
 const { PRICING_VERSION } = require("../lib/llm/openai-pricing");
+const { LlmProviderError } = require("../lib/llm/provider-errors");
 
 let baseUrl;
 
@@ -151,15 +152,13 @@ test("an invalid replacement leaves the previously validated credential intact",
     });
     assert.equal(first.response.status, 200);
     setOpenRouterCredentialValidator(async () => {
-      const error = new Error("OpenRouter rejected this API key");
-      error.code = "INVALID_API_KEY";
-      error.status = 422;
-      throw error;
+      throw new LlmProviderError("INVALID_API_KEY");
     });
     const rejected = await request("/api/llm/providers/openrouter/credential", {
       method: "PUT", headers, body: JSON.stringify({ apiKey: "sk-or-bad-replacement" })
     });
     assert.equal(rejected.response.status, 422);
+    assert.deepEqual(rejected.body, { code: "INVALID_API_KEY", error: "The provider rejected the API key. Enter an active key for this provider." });
     const settings = await request("/api/llm/settings", { headers });
     const openrouter = settings.body.providers.find((provider) => provider.id === "openrouter");
     assert.equal(openrouter.configured, true);
@@ -167,6 +166,23 @@ test("an invalid replacement leaves the previously validated credential intact",
     assert.equal(JSON.stringify(settings.body).includes("bad-replacement"), false);
   } finally {
     setOpenRouterCredentialValidator();
+  }
+});
+
+test("an invalid encryption configuration returns a safe app error", async () => {
+  const headers = await loginHeaders();
+  const previousKey = process.env.LLM_CREDENTIAL_ENCRYPTION_KEY;
+  process.env.LLM_CREDENTIAL_ENCRYPTION_KEY = "invalid-encryption-placeholder";
+  try {
+    const { response, body } = await request("/api/llm/providers/openai/credential", {
+      method: "PUT", headers, body: JSON.stringify({ apiKey: "test-key" })
+    });
+    assert.equal(response.status, 503);
+    assert.equal(body.code, "CREDENTIAL_KEY_UNAVAILABLE");
+    assert.match(body.error, /credential encryption is unavailable/);
+    assert.doesNotMatch(JSON.stringify(body), /invalid-encryption-placeholder|test-key/);
+  } finally {
+    process.env.LLM_CREDENTIAL_ENCRYPTION_KEY = previousKey;
   }
 });
 

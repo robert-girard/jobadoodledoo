@@ -16,6 +16,7 @@ test("Settings exposes curated models and disabled URL entry explains setup", as
   await expect(page.getByText("Anthropic — coming later")).toBeVisible();
   await expect(page.getByLabel("Active provider")).toContainText("OpenAI");
   await page.getByLabel("Active provider").selectOption("openai");
+  await expect(page.getByLabel("Model")).toContainText("GPT-6 Luna");
   await expect(page.getByLabel("Model")).toContainText("GPT 5.6 Luna");
   await page.getByLabel("Active provider").selectOption("openrouter");
 
@@ -26,6 +27,22 @@ test("Settings exposes curated models and disabled URL entry explains setup", as
   await expect(page.locator("#llmAvailability")).toContainText("LLM-assisted entry is disabled. Enable it in Settings.");
   await expect(page.getByRole("button", { name: "Create from URL" })).toBeDisabled();
   await expect(page.getByText(/Cannot create from URL: LLM-assisted entry is disabled/)).toBeVisible();
+});
+
+test("credential validation errors appear beside the API key controls", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/llm/providers/openai/credential", (route) => route.fulfill({
+    status: 422,
+    json: { code: "INSUFFICIENT_PERMISSIONS", error: "OpenAI denied access. Check that the key can list models." }
+  }));
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Active provider").selectOption("openai");
+  await page.getByLabel("New or replacement key").fill("example-key");
+  await page.getByRole("button", { name: "Save and validate key" }).click();
+  const card = page.locator(".settings-card").filter({ has: page.getByRole("heading", { name: "OpenAI API key" }) });
+  await expect(card.getByRole("status")).toHaveText("OpenAI denied access. Check that the key can list models.");
+  await expect(card.getByRole("status")).toHaveClass(/error/);
+  await expect(card.getByRole("button", { name: "Save and validate key" })).toBeEnabled();
 });
 
 test("manual entry remains usable alongside the URL tab", async ({ page }) => {
