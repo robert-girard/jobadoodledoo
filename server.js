@@ -27,6 +27,7 @@ const {
 const { createApplicationForUser, updateApplicationForUser } = require("./lib/application-service");
 const databaseRepository = require("./lib/database");
 const { encryptionKeyFromEnv, encryptCredential, keyHint } = require("./lib/llm/credential-crypto");
+const { LlmProviderError } = require("./lib/llm/provider-errors");
 const { publicSettings, validateSettings } = require("./lib/llm/settings-service");
 const { validateCredential } = require("./lib/llm/providers/openrouter");
 const { validateCredential: validateOpenAiCredential } = require("./lib/llm/providers/openai");
@@ -337,10 +338,11 @@ async function handleApi(req, res) {
     const validator = provider === "openrouter" ? openRouterCredentialValidator : provider === "openai" ? openAiCredentialValidator : null;
     if (!validator) return send(res, 404, { error: "Unknown LLM provider" });
     const body = await readJson(req);
-    const apiKey = String(body.apiKey || "").trim();
-    if (!apiKey) return send(res, 400, { error: "apiKey is required" });
-    const key = encryptionKeyFromEnv();
-    if (!key) return send(res, 503, { error: "LLM credential encryption is not configured by this server." });
+    const apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
+    if (!apiKey) throw new LlmProviderError("API_KEY_REQUIRED");
+    let key;
+    try { key = encryptionKeyFromEnv(); } catch { key = null; }
+    if (!key) throw new LlmProviderError("CREDENTIAL_KEY_UNAVAILABLE");
     const validation = await validator({ apiKey });
     saveProviderCredential(getDb(), context.user.id, provider, {
       encrypted_api_key: encryptCredential(apiKey, { userId: context.user.id, provider, key }),
@@ -537,7 +539,9 @@ const server = http.createServer(async (req, res) => {
     }
   } catch (error) {
     const status = error.status || 500;
-    send(res, status, { error: status === 500 ? "Internal server error" : error.message });
+    const body = { error: status === 500 ? "Internal server error" : error.message };
+    if (error instanceof LlmProviderError) body.code = error.code;
+    send(res, status, body);
     if (status === 500) console.error(error);
   }
 });

@@ -155,8 +155,8 @@ will fail safely. Back up the database and encryption key through separate
 secure mechanisms.
 
 Costs are stored as exact USD nano-units. OpenRouter amounts remain the
-provider-reported cost. OpenAI Luna and Terra amounts are estimates calculated
-from returned input, cached-input, cache-write, and output token usage using the
+provider-reported cost. Costs for OpenAI GPT-6 Luna, GPT-5.6 Luna, and GPT-5.6
+Terra are estimated from returned input, cached-input, cache-write, and output token usage using the
 versioned Standard pricing table; the UI and API mark them as estimates and
 retain the pricing version. Reasoning tokens are included in output tokens.
 Requests above 272,000 input tokens use the documented long-context multipliers.
@@ -178,6 +178,22 @@ Authenticated LLM endpoints are:
 - `POST` `/api/llm/job-entry-runs`, `GET` `/api/llm/job-entry-runs/:id`
 - `GET` `/api/llm/costs`
 - `GET` `/api/llm/metrics` (grouped by source mode, provider, model, reasoning level, and outcome)
+
+Credential validation failures return a user-facing `error` and an app-owned
+`code`. Settings shows the message next to the API key controls. Job entry
+runs use the same provider codes in `errorCode` when a provider call fails.
+
+| Cause | App codes |
+| --- | --- |
+| Setup | `API_KEY_REQUIRED`, `CREDENTIAL_KEY_UNAVAILABLE` |
+| Access | `INVALID_API_KEY`, `INSUFFICIENT_PERMISSIONS`, `MODEL_UNAVAILABLE` |
+| Billing and limits | `INSUFFICIENT_CREDIT`, `QUOTA_EXCEEDED`, `RATE_LIMITED` |
+| Service or connection failure | `PROVIDER_TIMEOUT`, `PROVIDER_UNAVAILABLE` |
+| Extraction | `FETCH_FAILED`, `OUTPUT_INVALID` |
+
+Add shared codes in `lib/llm/provider-errors.js` and translate upstream
+responses in each provider implementation. Write messages in the app so
+credentials and raw provider responses stay private.
 
 Job pages are retrieved by a bounded server-side fallback: only public HTTP(S)
 addresses are allowed, redirects and response sizes are limited, private and

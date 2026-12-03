@@ -7,7 +7,7 @@ const { decryptCredential, encryptCredential, decryptRunSourceText, encryptRunSo
 const { availability, publicSettings, validateSettings } = require("../lib/llm/settings-service");
 const { buildUserMessage, describeContentShape, extractJob, parseStructuredPayload, structuredContent, validateCredential } = require("../lib/llm/providers/openrouter");
 const { extractJob: extractOpenAiJob, normalizeUsage: normalizeOpenAiUsage, validateCredential: validateOpenAiCredential } = require("../lib/llm/providers/openai");
-const { PRICING_VERSION, estimateOpenAiUsage } = require("../lib/llm/openai-pricing");
+const { PRICING_VERSION, estimateOpenAiUsage, estimateStoredOpenAiUsage } = require("../lib/llm/openai-pricing");
 const { extractionJsonSchema, validateExtraction } = require("../lib/llm/output-schema");
 const { PROMPT_VERSION, systemPrompt } = require("../lib/llm/prompt");
 const { Readable } = require("node:stream");
@@ -103,23 +103,58 @@ test("OpenAI credential validation maps safe provider states", async () => {
   await assert.rejects(() => validateOpenAiCredential({ apiKey: "secret", fetchImpl: async () => response(401) }), (error) => error.code === "INVALID_API_KEY");
 });
 
+test("credential validators distinguish permissions, billing, throttling, and outages", async () => {
+  const cases = [
+    [validateOpenAiCredential, 401, { message: "Missing scopes: api.model.read. secret" }, "INSUFFICIENT_PERMISSIONS", 422],
+    [validateOpenAiCredential, 403, {}, "INSUFFICIENT_PERMISSIONS", 422],
+    [validateOpenAiCredential, 429, { code: "project_spend_limit_exceeded" }, "QUOTA_EXCEEDED", 422],
+    [validateOpenAiCredential, 429, { code: "rate_limit_exceeded" }, "RATE_LIMITED", 429],
+    [validateOpenAiCredential, 503, {}, "PROVIDER_UNAVAILABLE", 502],
+    [validateOpenAiCredential, 200, {}, "PROVIDER_UNAVAILABLE", 502],
+    [validateCredential, 402, {}, "INSUFFICIENT_CREDIT", 422],
+    [validateCredential, 403, { metadata: { limit_source: "openrouter_key_limit" } }, "INSUFFICIENT_CREDIT", 422],
+    [validateCredential, 402, { metadata: { reason: "in_flight_budget_exhausted" } }, "RATE_LIMITED", 429],
+    [validateCredential, 403, {}, "INSUFFICIENT_PERMISSIONS", 422],
+    [validateCredential, 503, {}, "PROVIDER_UNAVAILABLE", 502],
+    [validateCredential, 200, {}, "PROVIDER_UNAVAILABLE", 502]
+  ];
+  for (const [validate, status, error, code, appStatus] of cases) {
+    await assert.rejects(
+      validate({ apiKey: "secret", fetchImpl: async () => Response.json({ error: { message: "upstream secret", ...error } }, { status }) }),
+      (failure) => failure.code === code && failure.status === appStatus && !failure.message.includes("secret")
+    );
+  }
+});
+
+test("GPT-6 Luna uses versioned Standard rates for normal, long, and combined usage", () => {
+  assert.equal(getModel("openai", "gpt-6-luna").available, true);
+  const usage = { input_tokens: 100, output_tokens: 50, input_tokens_details: { cached_tokens: 20, cache_write_tokens: 10 } };
+  const normal = estimateOpenAiUsage("gpt-6-luna", usage);
+  assert.equal(normal.costAmountNanos, 33450);
+  assert.equal(normal.costPricingVersion, "gpt-6-luna-standard-2026-12-03");
+  assert.equal(estimateOpenAiUsage("gpt-6-luna", { input_tokens: 272001, output_tokens: 2 }).costAmountNanos, 54401700);
+  const combined = estimateStoredOpenAiUsage("gpt-6-luna", { first: usage, repair: usage });
+  assert.equal(combined.costAmountNanos, 66900);
+  assert.equal(combined.costPricingVersion, normal.costPricingVersion);
+});
+
 test("OpenAI extraction uses Responses structured output and selected thinking level", async () => {
   let request;
   const payload = { source: "Example", jobLink: "https://jobs.example.test/1", sourceUrls: ["https://jobs.example.test/1"], company: "Example", companySite: "", role: "Engineer", salary: "", workMode: "unknown", officeFrequency: "", jobDescription: "", notes: "", warnings: [], jobDetails: { summary: ["A public platform role.", "The role owns reliable delivery."], responsibilities: [], requiredQualifications: [], preferredQualifications: [], educationExperience: [], benefits: [], compensation: [], workMode: [], hiringNotes: [], sourceNotes: ["jobs.example.test"] } };
   const result = await extractOpenAiJob({
-    apiKey: "secret", modelId: "gpt-5.6-luna", reasoningEffort: "max", prompt: { system: "system", user: "user" }, schema: extractionJsonSchema(), limits: { jobLink: payload.jobLink }, sourceContent: "TITLE: Example",
+    apiKey: "secret", modelId: "gpt-6-luna", reasoningEffort: "max", prompt: { system: "system", user: "user" }, schema: extractionJsonSchema(), limits: { jobLink: payload.jobLink }, sourceContent: "TITLE: Example",
     fetchImpl: async (_url, options) => {
       request = JSON.parse(options.body);
       return { ok: true, status: 200, headers: { get: () => "request-1" }, json: async () => ({ id: "response-1", output_text: JSON.stringify(payload), usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } }) };
     }
   });
-  assert.equal(request.model, "gpt-5.6-luna");
+  assert.equal(request.model, "gpt-6-luna");
   assert.deepEqual(request.reasoning, { effort: "xhigh" });
   assert.equal(request.text.format.type, "json_schema");
   assert.equal(request.text.format.name, "job_entry_extraction");
   assert.equal(request.store, false);
-  assert.deepEqual(result.usage, { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: "0.0004", costAmountNanos: 400000,
-    costIsEstimated: true, costPricingVersion: PRICING_VERSION, raw: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } });
+  assert.deepEqual(result.usage, { promptTokens: 100, completionTokens: 50, totalTokens: 150, cost: "0.000035", costAmountNanos: 35000,
+    costIsEstimated: true, costPricingVersion: "gpt-6-luna-standard-2026-12-03", raw: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } });
 });
 
 test("OpenAI Luna and Terra estimates use exact versioned Standard rates", () => {
