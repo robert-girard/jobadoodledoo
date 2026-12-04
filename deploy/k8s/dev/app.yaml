@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jobadoodledoo
+  namespace: jobadoodledoo-dev
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jobadoodledoo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jobadoodledoo
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jobadoodledoo
+          image: ghcr.io/robert-girard/jobadoodledoo:replace-with-digest
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              : "${OIDC_ISSUER:?Set OIDC_ISSUER in jobadoodledoo-config}"
+              : "${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in jobadoodledoo-config}"
+              if [ ! -s "$DATABASE_FILE" ]; then
+                echo "Restore the SQLite database to $DATABASE_FILE before starting Jobadoodledoo." >&2
+                exit 1
+              fi
+              exec node server.js
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          envFrom:
+            - configMapRef:
+                name: jobadoodledoo-config
+          env:
+            - name: PORT
+              value: "3000"
+            - name: DATA_DIR
+              value: /data
+            - name: DATABASE_FILE
+              value: /data/jobadoodledoo.sqlite
+            - name: LLM_CREDENTIAL_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: jobadoodledoo-secrets
+                  key: LLM_CREDENTIAL_ENCRYPTION_KEY
+                  optional: true
+            - name: AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: jobadoodledoo-secrets
+                  key: AGENT_TOKEN
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 3000
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: jobadoodledoo-data

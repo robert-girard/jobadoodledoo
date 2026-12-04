@@ -43,6 +43,9 @@ cp .env.production.example .env.production
 The development Keycloak client uses the loopback callback and must match the
 Keycloak client exactly. The production file must use the public HTTPS URL.
 
+For K3s, use the separate ConfigMap and Secret env templates in the
+[K3s setup guide](deploy/k8s/dev/README.md).
+
 ## Run Locally
 
 Password fallback, useful before Keycloak is available:
