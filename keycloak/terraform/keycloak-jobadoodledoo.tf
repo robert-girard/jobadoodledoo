@@ -53,28 +53,14 @@ variable "browser_client_id" {
   default     = "jobadoodledoo"
 }
 
-variable "app_redirect_uris" {
-  description = "Allowed browser redirect URIs."
-  type        = list(string)
-  default = [
-    "http://localhost:3000/*",
-  ]
+variable "app_uri" {
+  description = "Full origin for the Jobadoodledoo browser app, including any port and without a trailing slash."
+  type        = string
+  default     = "http://localhost:3000"
 }
 
-variable "app_post_logout_redirect_uris" {
-  description = "Allowed browser post-logout redirect URIs."
-  type        = list(string)
-  default = [
-    "http://localhost:3000/*",
-  ]
-}
-
-variable "app_web_origins" {
-  description = "Allowed browser web origins."
-  type        = list(string)
-  default = [
-    "http://localhost:3000",
-  ]
+locals {
+  app_origin = trimsuffix(var.app_uri, "/")
 }
 
 variable "access_token_lifespan" {
@@ -117,9 +103,9 @@ resource "keycloak_openid_client" "browser" {
   direct_access_grants_enabled    = false
   service_accounts_enabled        = false
   pkce_code_challenge_method      = "S256"
-  valid_redirect_uris             = var.app_redirect_uris
-  valid_post_logout_redirect_uris = var.app_post_logout_redirect_uris
-  web_origins                     = var.app_web_origins
+  valid_redirect_uris             = ["${local.app_origin}/*"]
+  valid_post_logout_redirect_uris = ["${local.app_origin}/*"]
+  web_origins                     = [local.app_origin]
 }
 
 resource "keycloak_role" "user" {
