@@ -32,7 +32,7 @@ The current app is intentionally small:
 - `data/applications.json`: legacy JSON data source for migration only.
 - `.codex/skills/add-job-application/`: repo-local skill for adding or updating
   application records from job posting URLs.
-- `docker-compose.yml`: homelab deployment entry point.
+- `deploy/docker/compose.yml` and `deploy/docker/Dockerfile`: Docker deployment entry point.
 - `README.md`: user-facing run/deploy/API instructions.
 - `doc/initial.md`: original product requirements.
 
@@ -72,7 +72,7 @@ npm run check
 Docker build check:
 
 ```bash
-docker build -t jobadoodledoo:test .
+docker build -f deploy/docker/Dockerfile -t jobadoodledoo:test .
 ```
 
 Health check:
@@ -105,7 +105,10 @@ curl -s http://127.0.0.1:3000/api/health
 Do not add secrets to tracked files. Use `.env.development` for OIDC local
 development, `.env.local-staging` for password-only local browser staging, and
 `.env.production` for the production-style Compose command.
-The legacy `.env` remains supported by direct Docker Compose.
+The legacy `.env` remains supported by direct Docker Compose. Compose is defined
+in `deploy/docker/compose.yml`; its build context is the repository root. Configure
+`JOBADOODLEDOO_IMAGE`, `JOBADOODLEDOO_PORT`, and `JOBADOODLEDOO_DATA_MOUNT` in
+the Compose environment when needed.
 
 ## Data Model
 
