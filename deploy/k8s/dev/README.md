@@ -6,7 +6,7 @@ primary tracker, take the final backup after pausing writes on the old instance.
 
 ## 1. Create the namespace, configuration, and volume
 
-Review the 2 GiB PVC request in `bootstrap.yaml` against the database and space
+Review the 1 GiB PVC request in `bootstrap.yaml` against the database and space
 for backups, then apply the bootstrap resources.
 
 ```sh
@@ -92,18 +92,19 @@ kubectl set image --local -f deploy/k8s/dev/app.yaml \
 kubectl -n jobadoodledoo-dev rollout status deployment/jobadoodledoo --timeout=360s
 ```
 
-Copy `deploy/k8s/dev/ingress.yaml` to `$HOME/.config/jobadoodledoo/k3s-dev-ingress.yaml`.
-Replace both `jobs.example.com` entries in that copy with the hostname from
-your redirect URLs. If Traefik terminates HTTPS, provision
-`jobadoodledoo-dev-tls` in the dev namespace. The template assumes the `traefik`
-IngressClass and `websecure` entry point. If your existing proxy terminates
-HTTPS, adapt the ingress class, entry point, and TLS settings in the private copy.
-Set `JOBADOODLEDOO_HOST` to your bare hostname before running the health check.
+Set `JOBADOODLEDOO_HOST` in the private config file to the hostname served by
+your LAN reverse proxy. Keep `OIDC_REDIRECT_URI` and
+`OIDC_POST_LOGOUT_REDIRECT_URI` set to `https://<hostname>/`, and register those
+URLs with your OIDC provider. The Ingress template uses the configured hostname
+and sends plain HTTP through Traefik's `web` entry point; your LAN reverse proxy
+terminates HTTPS.
 
 ```sh
 kubectl apply -f "$HOME/.config/jobadoodledoo/k3s-dev-ingress.yaml"
 curl --fail --silent --show-error "https://${JOBADOODLEDOO_HOST:?Set the dev hostname}/api/health"
 ```
+
+> Note: This setup assumes you have a seperate proxy manager on the network that is handling https.
 
 Sign in to verify you can see your existing applications. Check any saved LLM
 credential you intend to keep, and retain the original backup for rollback.

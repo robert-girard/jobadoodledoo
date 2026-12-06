@@ -4,16 +4,11 @@ metadata:
   name: jobadoodledoo
   namespace: jobadoodledoo-dev
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
   ingressClassName: traefik
-  tls:
-    - hosts:
-        - jobs.example.com
-      secretName: jobadoodledoo-dev-tls
   rules:
-    - host: jobs.example.com
+    - host: ${JOBADOODLEDOO_HOST}
       http:
         paths:
           - path: /
