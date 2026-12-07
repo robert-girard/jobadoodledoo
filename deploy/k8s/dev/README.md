@@ -1,8 +1,10 @@
 # Jobadoodledoo on K3s
 
-Run these commands from the repository root on your admin workstation. Use a
-consistent SQLite backup of the existing instance. For a cutover to K3s as the
-primary tracker, take the final backup after pausing writes on the old instance.
+Run these commands from the repository root on your admin workstation. For a
+fresh install, leave the PVC empty; Jobadoodledoo creates the SQLite database
+and schema on startup. To migrate an existing instance, restore a consistent
+SQLite backup before starting the app. For a cutover to K3s as the primary
+tracker, take the final backup after pausing writes on the old instance.
 
 ## 1. Create the namespace, configuration, and volume
 
@@ -54,15 +56,17 @@ If you update either the ConfigMap or Secret while the app is running, restart
 `deployment/jobadoodledoo` in the `jobadoodledoo-dev` namespace to reload its
 environment.
 
-For a private GHCR package, create a registry pull secret in `jobadoodledoo-dev`
-and reference it in `app.yaml` under `spec.template.spec.imagePullSecrets`.
+The GHCR package is public, so K3s can pull it anonymously and the Deployment
+does not need an image pull secret.
 
-## 2. Restore SQLite before starting the app
+## 2. Optional: Restore an existing SQLite database
 
-Produce the backup with SQLite `.backup` or `VACUUM INTO`. Validate the backup
-with `PRAGMA integrity_check;` before uploading it. Use the restore pod while
-the K3s app is stopped. The copy is staged on the volume and `ln` installs it
-under the final filename only if that filename is free.
+Skip this section for a fresh install. The app will create an empty database
+and apply its schema when it starts. To migrate existing data, produce a
+consistent backup with SQLite `.backup` or `VACUUM INTO` and validate it with
+`PRAGMA integrity_check;` before uploading. Use the restore pod before starting
+the K3s app. The copy is staged on the volume and `ln` installs it under the
+final filename only if that filename is free.
 
 ```sh
 kubectl apply -f deploy/k8s/dev/restore.yaml
@@ -81,9 +85,9 @@ kubectl -n jobadoodledoo-dev delete pod jobadoodledoo-restore --wait=true
 ## 3. Deploy the app and connect HTTPS
 
 Set `JOBADOODLEDOO_IMAGE` to the complete `ghcr.io/robert-girard/jobadoodledoo@sha256:…`
-image reference for the version running on the source instance. Render the
-Deployment with that image before applying it. Use the live image digest on
-later manifest edits to preserve the release selected by your deploy workflow.
+image reference for the version you intend to deploy. Render the Deployment
+with that image before applying it. Use the live image digest on later manifest
+edits to preserve the release selected by your deploy workflow.
 
 ```sh
 kubectl set image --local -f deploy/k8s/dev/app.yaml \

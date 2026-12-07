@@ -31,10 +31,6 @@ spec:
             - |
               : "${OIDC_ISSUER:?Set OIDC_ISSUER in jobadoodledoo-config}"
               : "${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in jobadoodledoo-config}"
-              if [ ! -s "$DATABASE_FILE" ]; then
-                echo "Restore the SQLite database to $DATABASE_FILE before starting Jobadoodledoo." >&2
-                exit 1
-              fi
               exec node server.js
           securityContext:
             allowPrivilegeEscalation: false
