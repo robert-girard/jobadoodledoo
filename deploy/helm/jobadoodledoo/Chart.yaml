@@ -2,7 +2,4 @@ apiVersion: v2
 name: jobadoodledoo
 description: Jobadoodledoo application deployment for Kubernetes
 type: application
-# Version of the source chart templates for local Helm installs.
-# CI derives the published chart version from the app release and build number.
 version: 0.1.0
-# CI sets appVersion from package.json so Helm and the sidebar show the same release.
