@@ -27,10 +27,15 @@ is needed.
 ## Artifacts from `main`
 
 After CI passes on `main`, GitHub Actions publishes an image and a matching
-chart to `oci://ghcr.io/robert-girard/charts/jobadoodledoo`. The workflow run
-summary gives the chart version and the image digest. The chart defaults to that
-digest. When upgrading from the packaged chart, remove any `image.digest`
-override from your private values file so Helm uses the packaged digest.
+chart to `oci://ghcr.io/robert-girard/charts/jobadoodledoo`. The chart defaults
+to the build's image digest. When upgrading from the packaged chart, remove any
+`image.digest` override from your private values file so Helm uses that digest.
+
+The app sidebar and the packaged chart's `appVersion` use the release version
+from `package.json`. Set it explicitly with `npm version <version> --no-git-tag-version`
+when cutting a release. CI checks that the version and lockfile agree. Each
+successful `main` build publishes a chart with a `-main.<run>.<attempt>` suffix
+and records its version, source commit, and image digest in the workflow summary.
 
 The cleanup workflow retains images tagged `deploy-*` so these charts can still
 be installed or rolled back later. Use the `CONTAINER_RETAIN_TAGS` repository
