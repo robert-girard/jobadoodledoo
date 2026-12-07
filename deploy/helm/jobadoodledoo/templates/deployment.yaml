@@ -1,19 +1,28 @@
+{{- $image := .Values.image.repository -}}
+{{- if .Values.image.digest -}}
+{{- $image = printf "%s@%s" $image .Values.image.digest -}}
+{{- else -}}
+{{- $image = printf "%s:%s" $image (required "set image.tag or image.digest" .Values.image.tag) -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: jobadoodledoo
-  namespace: jobadoodledoo-dev
+  name: {{ include "jobadoodledoo.fullname" . }}
+  labels:
+    {{- include "jobadoodledoo.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicaCount }}
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: jobadoodledoo
+      {{- include "jobadoodledoo.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: jobadoodledoo
+        {{- include "jobadoodledoo.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -25,12 +34,13 @@ spec:
           type: RuntimeDefault
       containers:
         - name: jobadoodledoo
-          image: ghcr.io/robert-girard/jobadoodledoo:latest
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              : "${OIDC_ISSUER:?Set OIDC_ISSUER in jobadoodledoo-config}"
-              : "${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in jobadoodledoo-config}"
+              : "${OIDC_ISSUER:?Set OIDC_ISSUER in the release ConfigMap}"
+              : "${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in the release ConfigMap}"
               exec node server.js
           securityContext:
             allowPrivilegeEscalation: false
@@ -38,7 +48,7 @@ spec:
               drop: [ALL]
           envFrom:
             - configMapRef:
-                name: jobadoodledoo-config
+                name: {{ include "jobadoodledoo.fullname" . }}-config
           env:
             - name: PORT
               value: "3000"
@@ -49,13 +59,13 @@ spec:
             - name: LLM_CREDENTIAL_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
-                  name: jobadoodledoo-secrets
+                  name: {{ .Values.secrets.existingSecretName | quote }}
                   key: LLM_CREDENTIAL_ENCRYPTION_KEY
                   optional: true
             - name: AGENT_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: jobadoodledoo-secrets
+                  name: {{ .Values.secrets.existingSecretName | quote }}
                   key: AGENT_TOKEN
                   optional: true
           ports:
@@ -81,4 +91,4 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: jobadoodledoo-data
+            claimName: {{ include "jobadoodledoo.fullname" . }}-data

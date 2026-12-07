@@ -1,0 +1,41 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/robert-girard/jobadoodledoo
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 3000
+
+app:
+  host: ""
+  llmJobEntryConcurrency: ""
+  agentOwner:
+    username: ""
+    email: ""
+    subject: ""
+
+oidc:
+  issuer: ""
+  clientId: ""
+  audience: ""
+  scope: "openid profile email"
+
+secrets:
+  existingSecretName: jobadoodledoo-secrets
+
+persistence:
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+  retainOnUninstall: true
+
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web

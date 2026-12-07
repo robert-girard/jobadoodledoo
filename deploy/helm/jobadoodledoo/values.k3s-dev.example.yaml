@@ -1,0 +1,22 @@
+# Copy to $HOME/.config/jobadoodledoo/values.k3s-dev.yaml and edit there.
+image:
+  # Prefer the immutable tag or digest selected by the image publishing workflow.
+  tag: sha-75355b5
+
+app:
+  host: jobs.example.com
+  agentOwner:
+    username: ""
+    email: ""
+    subject: ""
+
+oidc:
+  issuer: https://auth.example.com/realms/my-realm
+  clientId: jobadoodledoo
+  audience: jobadoodledoo
+  scope: openid profile email
+
+persistence:
+  # Set this to the storage class configured in your cluster; empty uses default.
+  storageClassName: ""
+  size: 1Gi

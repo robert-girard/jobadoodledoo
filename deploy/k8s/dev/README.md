@@ -1,72 +1,74 @@
-# Jobadoodledoo on K3s
+# Jobadoodledoo on K3s with Helm
 
-Run these commands from the repository root on your admin workstation. For a
-fresh install, leave the PVC empty; Jobadoodledoo creates the SQLite database
-and schema on startup. To migrate an existing instance, restore a consistent
-SQLite backup before starting the app. For a cutover to K3s as the primary
-tracker, take the final backup after pausing writes on the old instance.
+Run the commands from the repository root. Helm manages the application
+Deployment, Service, ConfigMap, PVC, and Ingress. K3s, Traefik, the LAN reverse
+proxy, and its DNS remain separate infrastructure.
 
-## 1. Create the namespace, configuration, and volume
+## Configure the release
 
-Review the 1 GiB PVC request in `bootstrap.yaml` against the database and space
-for backups, then apply the bootstrap resources.
-
-```sh
-kubectl apply -f deploy/k8s/dev/bootstrap.yaml
-```
-
-### ConfigMap
-
-Copy the ConfigMap example to your workstation's private config directory.
-Replace the example Keycloak values and HTTPS hostname there. Confirm the dev
-login has the same issuer and subject as the existing database owner. Set
-`OIDC_AUDIENCE` if it differs from the client ID. The Deployment defines the
-container port and database path.
+Copy the safe example values file outside the repository, then edit the local
+copy. The host is used for the Ingress and both OIDC redirect URLs, so it only
+needs to be entered once.
 
 ```sh
 mkdir -p "$HOME/.config/jobadoodledoo"
-cp -i deploy/k8s/dev/.env.k3s-dev.config.example \
-  "$HOME/.config/jobadoodledoo/.env.k3s-dev.config"
+cp -i deploy/helm/jobadoodledoo/values.k3s-dev.example.yaml \
+  "$HOME/.config/jobadoodledoo/values.k3s-dev.yaml"
 ```
 
-After editing the private file, create or update the ConfigMap.
+Set `app.host`, `oidc.issuer`, `oidc.clientId`, and the image tag or digest in
+the private values file. Set `persistence.storageClassName` to the storage class
+you want for this cluster. The example uses placeholder host and Keycloak values.
+The chart defaults `oidc.audience` to `oidc.clientId` when omitted.
 
-```sh
-kubectl -n jobadoodledoo-dev create configmap jobadoodledoo-config \
-  --from-env-file="$HOME/.config/jobadoodledoo/.env.k3s-dev.config" \
-  --dry-run=client -o yaml | kubectl apply -f -
-```
+The GHCR package is public, so K3s can pull it anonymously. No image pull secret
+is needed.
 
-### Secrets
+## Optional application credentials
 
-If you use stored LLM credentials or the temporary agent bridge, use
-`.env.k3s-dev.secrets.example` as a template for a separate file in your secret
-store. Populate the entries you need. Reuse the original
-`LLM_CREDENTIAL_ENCRYPTION_KEY` to read saved provider credentials and include
-`AGENT_TOKEN` to enable the bridge. Its `AGENT_OWNER_*` settings go in the
-ConfigMap. The K3s Deployment uses Keycloak for browser login.
+`AGENT_TOKEN` and `LLM_CREDENTIAL_ENCRYPTION_KEY` are not Helm values. If you
+need them, create the `jobadoodledoo-secrets` Secret after Helm creates the
+namespace, using a private secrets file based on
+`deploy/k8s/dev/.env.k3s-dev.secrets.example`:
 
 ```sh
 kubectl -n jobadoodledoo-dev create secret generic jobadoodledoo-secrets \
   --from-env-file=/path/to/secret-store/.env.k3s-dev.secrets \
   --dry-run=client -o yaml | kubectl apply --server-side -f -
+kubectl -n jobadoodledoo-dev rollout restart deployment/jobadoodledoo
 ```
 
-If you update either the ConfigMap or Secret while the app is running, restart
-`deployment/jobadoodledoo` in the `jobadoodledoo-dev` namespace to reload its
-environment.
+The Deployment treats both secret keys as optional. Restart it after creating
+or changing the Secret so the container receives the values.
 
-The GHCR package is public, so K3s can pull it anonymously and the Deployment
-does not need an image pull secret.
+## Fresh install
 
-## 2. Optional: Restore an existing SQLite database
+The chart creates the namespace, ConfigMap, Deployment, Service, PVC, and
+Ingress. On a fresh PVC the app creates its SQLite database and schema at
+startup.
 
-Skip this section for a fresh install. The app will create an empty database
-and apply its schema when it starts. To migrate existing data, produce a
-consistent backup with SQLite `.backup` or `VACUUM INTO` and validate it with
-`PRAGMA integrity_check;` before uploading. Use the restore pod before starting
-the K3s app. The copy is staged on the volume and `ln` installs it under the
-final filename only if that filename is free.
+```sh
+helm upgrade --install jobadoodledoo deploy/helm/jobadoodledoo \
+  --namespace jobadoodledoo-dev \
+  --create-namespace \
+  --values "$HOME/.config/jobadoodledoo/values.k3s-dev.yaml"
+kubectl -n jobadoodledoo-dev rollout status deployment/jobadoodledoo --timeout=360s
+```
+
+For the LAN reverse proxy, configure the host from the values file to terminate
+HTTPS and forward HTTP to the Traefik VIP on port `80`. The chart configures
+Traefik's `web` entry point without TLS. After setting LAN DNS and the proxy,
+check `https://<app.host>/api/health` and sign in through Keycloak.
+
+## Optional restore of an existing database
+
+Skip this section for a fresh install. For a migration, first take a consistent
+SQLite backup with `.backup` or `VACUUM INTO` and validate it with
+`PRAGMA integrity_check;`. Set `replicaCount: 0` in the private values file and
+run the Helm install command above. This creates the PVC without starting the
+app.
+
+Then use the restore pod to stage and install the backup on the chart's PVC:
 
 ```sh
 kubectl apply -f deploy/k8s/dev/restore.yaml
@@ -82,33 +84,12 @@ kubectl -n jobadoodledoo-dev exec jobadoodledoo-restore -- sh -ec '
 kubectl -n jobadoodledoo-dev delete pod jobadoodledoo-restore --wait=true
 ```
 
-## 3. Deploy the app and connect HTTPS
+Set `replicaCount: 1` in the private values file and run `helm upgrade --install`
+again to start the app.
 
-Set `JOBADOODLEDOO_IMAGE` to the complete `ghcr.io/robert-girard/jobadoodledoo@sha256:…`
-image reference for the version you intend to deploy. Render the Deployment
-with that image before applying it. Use the live image digest on later manifest
-edits to preserve the release selected by your deploy workflow.
+## Data lifecycle
 
-```sh
-kubectl set image --local -f deploy/k8s/dev/app.yaml \
-  jobadoodledoo="${JOBADOODLEDOO_IMAGE:?Set the full GHCR image digest reference}" -o yaml |
-  kubectl apply -f -
-kubectl -n jobadoodledoo-dev rollout status deployment/jobadoodledoo --timeout=360s
-```
-
-Set `JOBADOODLEDOO_HOST` in the private config file to the hostname served by
-your LAN reverse proxy. Keep `OIDC_REDIRECT_URI` and
-`OIDC_POST_LOGOUT_REDIRECT_URI` set to `https://<hostname>/`, and register those
-URLs with your OIDC provider. The Ingress template uses the configured hostname
-and sends plain HTTP through Traefik's `web` entry point; your LAN reverse proxy
-terminates HTTPS.
-
-```sh
-kubectl apply -f "$HOME/.config/jobadoodledoo/k3s-dev-ingress.yaml"
-curl --fail --silent --show-error "https://${JOBADOODLEDOO_HOST:?Set the dev hostname}/api/health"
-```
-
-> Note: This setup assumes you have a seperate proxy manager on the network that is handling https.
-
-Sign in to verify you can see your existing applications. Check any saved LLM
-credential you intend to keep, and retain the original backup for rollback.
+The PVC is retained when the Helm release is uninstalled. To intentionally
+discard the database, delete the PVC separately. A storage class with a
+`Retain` reclaim policy can also leave its backing volume behind; inspect and
+clean up that volume through the storage provider when appropriate.
