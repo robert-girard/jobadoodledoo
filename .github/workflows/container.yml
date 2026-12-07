@@ -10,11 +10,16 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  CHART_DIR: deploy/helm/jobadoodledoo
+  HELM_VERSION: v4.3.2
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   test:
@@ -23,10 +28,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
 
@@ -36,22 +43,52 @@ jobs:
       - name: Run checks and tests
         run: npm run ci
 
-  build:
-    name: Build container
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  helm:
+    name: Helm chart
     runs-on: ubuntu-latest
-    needs: test
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Lint and render the chart
+        run: |
+          helm lint --strict "$CHART_DIR" --values "$CHART_DIR/values.k3s-dev.example.yaml"
+          helm template jobadoodledoo "$CHART_DIR" --namespace jobadoodledoo-dev \
+            --values "$CHART_DIR/values.k3s-dev.example.yaml" > /dev/null
+
+  build:
+    name: Publish container and Helm chart
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: [test, helm]
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -59,21 +96,68 @@ jobs:
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
             type=sha,prefix=sha-
+            type=raw,value=deploy-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Build and publish container
-        uses: docker/build-push-action@v6
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: deploy/docker/Dockerfile
-          push: ${{ github.event_name == 'push' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Package and publish the chart with its image digest
+        id: chart
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "The container build did not return an image digest." >&2
+            exit 1
+          fi
+
+          release_dir="$(mktemp -d)"
+          chart="$release_dir/jobadoodledoo"
+          cp -R "$CHART_DIR" "$chart"
+          base_version="$(helm show chart "$chart" | awk '$1 == "version:" { print $2 }')"
+          if [[ ! "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Chart.yaml must use a stable base version (major.minor.patch)." >&2
+            exit 1
+          fi
+          chart_version="$base_version-main.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+
+          # Only the distribution copy contains the build's digest.
+          sed -i "/^image:/,/^[^[:space:]]/ s/^  digest: \"\"$/  digest: \"$IMAGE_DIGEST\"/" \
+            "$chart/values.yaml"
+          helm package "$chart" --version "$chart_version" --app-version "$GITHUB_SHA" \
+            --destination "$release_dir"
+          package="$release_dir/jobadoodledoo-$chart_version.tgz"
+          helm template jobadoodledoo "$package" --namespace jobadoodledoo-dev \
+            --values "$chart/values.k3s-dev.example.yaml" |
+            grep -F -- "image: \"$REGISTRY/${IMAGE_NAME,,}@$IMAGE_DIGEST\""
+
+          chart_registry="oci://$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          helm push "$package" "$chart_registry" \
+            --registry-config "${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "Chart: \`$chart_registry/jobadoodledoo:$chart_version\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image: \`$REGISTRY/${IMAGE_NAME,,}@$IMAGE_DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the exact chart for manual verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: helm-chart-${{ github.run_attempt }}
+          path: ${{ steps.chart.outputs.package }}
+          if-no-files-found: error
+          retention-days: 7

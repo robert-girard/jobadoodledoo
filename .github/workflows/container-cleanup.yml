@@ -19,6 +19,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ github.repository_owner }}
           REPOSITORY: ${{ github.repository }}
+          RETAIN_TAGS: ${{ vars.CONTAINER_RETAIN_TAGS }}
         run: |
           set -euo pipefail
 
@@ -33,12 +34,20 @@ jobs:
           cutoff="$(date --date='14 days ago' --utc +%Y-%m-%dT%H:%M:%SZ)"
           gh api --paginate --slurp "$endpoint" > versions.json
 
-          # Keep the five newest versions as a rollback buffer, even if they
-          # are older than the retention period.
-          jq -r --arg cutoff "$cutoff" '
-            flatten | sort_by(.created_at) | reverse
+          # Untagged manifests may belong to an image index. Keep them, paired
+          # chart releases, moving tags, and explicitly protected legacy images.
+          jq -r --arg cutoff "$cutoff" --arg retain "$RETAIN_TAGS" '
+            ($retain | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $protected
+            | flatten
+            | map(select((.metadata.container.tags // []) | length > 0))
+            | sort_by(.created_at) | reverse
             | to_entries[]
             | select(.key >= 5 and .value.created_at < $cutoff)
+            | select(.value.metadata.container.tags | all(
+                . != "main" and . != "latest" and
+                (startswith("deploy-") | not) and
+                (. as $tag | $protected | index($tag) == null)
+              ))
             | .value.id
           ' versions.json |
           while read -r version_id; do
