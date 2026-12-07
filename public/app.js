@@ -57,6 +57,12 @@ async function api(path, options = {}) {
 async function boot() {
   const config = await api("/api/config", { skipAuth: true });
   state.authConfig = config.auth;
+  const versionLabel = $("appVersion");
+  versionLabel.hidden = !config.version;
+  if (config.version) {
+    const label = `Version ${config.version}`;
+    versionLabel.textContent = config.build ? `${label} · Build ${config.build}` : label;
+  }
   configureLoginView();
 
   if (state.authConfig.enabled) {

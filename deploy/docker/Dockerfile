@@ -15,6 +15,9 @@ COPY public ./public
 
 RUN mkdir -p /data && chown -R node:node /data /app
 
+ARG APP_BUILD_SHA
+ENV APP_BUILD_SHA=$APP_BUILD_SHA
+
 USER node
 EXPOSE 3000
 

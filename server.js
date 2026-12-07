@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const fs = require("fs/promises");
 const http = require("http");
 const path = require("path");
+const { version: APP_VERSION } = require("./package.json");
 const {
   bearerToken,
   oidcConfigFromEnv,
@@ -46,6 +47,8 @@ const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, "applications.jso
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
 const APP_PASSWORD = process.env.APP_PASSWORD || "";
 const AGENT_TOKEN = process.env.AGENT_TOKEN || "";
+const APP_BUILD_SHA = process.env.APP_BUILD_SHA || "";
+const APP_BUILD = /^[0-9a-f]{40}$/.test(APP_BUILD_SHA) ? APP_BUILD_SHA.slice(0, 7) : "";
 const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 14;
 const LOCAL_AUTH_ISSUER = "jobadoodledoo:local";
 
@@ -274,7 +277,7 @@ async function handleApi(req, res) {
   if (url.pathname === "/api/health") return send(res, 200, { ok: true });
 
   if (url.pathname === "/api/config" && req.method === "GET") {
-    return send(res, 200, { auth: oidc });
+    return send(res, 200, { auth: oidc, version: APP_VERSION, build: APP_BUILD });
   }
 
   if (url.pathname === "/api/session" && req.method === "GET") {
