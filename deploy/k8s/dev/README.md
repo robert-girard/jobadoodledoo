@@ -24,6 +24,21 @@ The chart defaults `oidc.audience` to `oidc.clientId` when omitted.
 The GHCR package is public, so K3s can pull it anonymously. No image pull secret
 is needed.
 
+## Artifacts from `main`
+
+After CI passes on `main`, GitHub Actions publishes an image and a matching
+chart to `oci://ghcr.io/robert-girard/charts/jobadoodledoo`. The workflow run
+summary gives the chart version and the image digest. The chart defaults to that
+digest. When upgrading from the packaged chart, remove any `image.digest`
+override from your private values file so Helm uses the packaged digest.
+
+The cleanup workflow retains images tagged `deploy-*` so these charts can still
+be installed or rolled back later. Use the `CONTAINER_RETAIN_TAGS` repository
+variable to protect older image tags, with commas between tags. Set the value
+before relying on a legacy image for rollback. GHCR may initially publish the
+chart package as private. Set its package visibility to public for anonymous
+cluster pulls.
+
 ## Optional application credentials
 
 `AGENT_TOKEN` and `LLM_CREDENTIAL_ENCRYPTION_KEY` are not Helm values. If you
