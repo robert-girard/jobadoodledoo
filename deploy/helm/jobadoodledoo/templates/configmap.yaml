@@ -1,0 +1,29 @@
+{{- $host := required "app.host is required" .Values.app.host -}}
+{{- $issuer := required "oidc.issuer is required" .Values.oidc.issuer -}}
+{{- $clientId := required "oidc.clientId is required" .Values.oidc.clientId -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "jobadoodledoo.fullname" . }}-config
+  labels:
+    {{- include "jobadoodledoo.labels" . | nindent 4 }}
+data:
+  JOBADOODLEDOO_HOST: {{ $host | quote }}
+  OIDC_ISSUER: {{ $issuer | quote }}
+  OIDC_CLIENT_ID: {{ $clientId | quote }}
+  OIDC_AUDIENCE: {{ default $clientId .Values.oidc.audience | quote }}
+  OIDC_REDIRECT_URI: {{ printf "https://%s/" $host | quote }}
+  OIDC_POST_LOGOUT_REDIRECT_URI: {{ printf "https://%s/" $host | quote }}
+  OIDC_SCOPE: {{ .Values.oidc.scope | quote }}
+{{ with .Values.app.llmJobEntryConcurrency }}
+  LLM_JOB_ENTRY_CONCURRENCY: {{ . | quote }}
+{{ end }}
+{{ with .Values.app.agentOwner.username }}
+  AGENT_OWNER_USERNAME: {{ . | quote }}
+{{ end }}
+{{ with .Values.app.agentOwner.email }}
+  AGENT_OWNER_EMAIL: {{ . | quote }}
+{{ end }}
+{{ with .Values.app.agentOwner.subject }}
+  AGENT_OWNER_SUB: {{ . | quote }}
+{{ end }}

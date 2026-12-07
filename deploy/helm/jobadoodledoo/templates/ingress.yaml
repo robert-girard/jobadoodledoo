@@ -1,0 +1,26 @@
+{{- if .Values.ingress.enabled }}
+{{- $host := required "app.host is required when ingress is enabled" .Values.app.host -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "jobadoodledoo.fullname" . }}
+  labels:
+    {{- include "jobadoodledoo.labels" . | nindent 4 }}
+  {{ with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{ end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "jobadoodledoo.fullname" . }}
+                port:
+                  name: http
+{{- end }}

@@ -18,7 +18,7 @@
     "dev": "NODE_ENV=development node --watch --env-file=.env.development server.js",
     "start:local-staging": "NODE_ENV=local-staging node --watch --env-file=.env.local-staging server.js",
     "start:production": "NODE_ENV=production node --env-file=.env.production server.js",
-    "docker:production": "docker compose --env-file .env.production up -d --build",
+    "docker:production": "docker compose --env-file .env.production -f deploy/docker/compose.yml up -d --build",
     "migrate:json": "node scripts/migrate-json-to-sqlite.js"
   },
   "engines": {

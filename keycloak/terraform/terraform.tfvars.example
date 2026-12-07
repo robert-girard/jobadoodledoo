@@ -1,0 +1,8 @@
+# Keycloak instance and Terraform provider credentials.
+keycloak_url                 = "https://auth.example.com"
+keycloak_admin_realm         = "master"
+keycloak_admin_client_id     = "terraform"
+keycloak_admin_client_secret = "replace-with-your-client-secret"
+
+# Full Jobadoodledoo browser app origin, including any non-standard port.
+app_uri = "https://jobs.example.com"

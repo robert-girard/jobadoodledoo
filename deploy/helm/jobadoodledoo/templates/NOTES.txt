@@ -1,0 +1,5 @@
+Jobadoodledoo is configured for https://{{ .Values.app.host }}/
+
+The Ingress receives HTTP from the LAN reverse proxy. Configure Nginx Proxy
+Manager to forward the hostname above to the Traefik LoadBalancer address on
+port 80; Nginx Proxy Manager terminates HTTPS.

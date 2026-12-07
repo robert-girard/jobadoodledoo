@@ -43,6 +43,11 @@ cp .env.production.example .env.production
 The development Keycloak client uses the loopback callback and must match the
 Keycloak client exactly. The production file must use the public HTTPS URL.
 
+For K3s, configure and install the application with the
+[Helm deployment guide](deploy/k8s/dev/README.md). Keep the private values file
+outside the repository; optional application credentials remain in a Kubernetes
+Secret.
+
 ## Run Locally
 
 Password fallback, useful before Keycloak is available:
@@ -113,9 +118,19 @@ Start the production-style Compose deployment:
 npm run docker:production
 ```
 
-Expose port `3001` through NGINX Proxy Manager or Cloudflare Tunnel. Persisted
-data lives in `/data/jobadoodledoo.sqlite` inside the container and in
-`${JOBADOODLEDOO_DATA_DIR:-./data}` on the host.
+The single Compose file is `deploy/docker/compose.yml`; it builds from the repository
+root using `deploy/docker/Dockerfile`. By default it listens on host port `3000` and
+stores data in `./data` on the host. Set `JOBADOODLEDOO_PORT` to change the
+published and container port, and `JOBADOODLEDOO_DATA_MOUNT` to change the
+volume mount (for example, `/srv/jobadoodledoo:/data`). Persisted data lives in
+`/data/jobadoodledoo.sqlite` inside the container. Set
+`JOBADOODLEDOO_IMAGE` to select a different image; the default is the published
+GHCR `latest` image, while `npm run docker:production` builds it locally.
+
+For Portainer, set `JOBADOODLEDOO_IMAGE` to the desired published GHCR tag and
+set `JOBADOODLEDOO_DATA_MOUNT` to a named volume such as
+`jobadoodledoo-data:/data`. Pull that image before deploying the stack, and
+disable stack builds so Portainer uses the pulled image.
 
 ## LLM-assisted job entry
 

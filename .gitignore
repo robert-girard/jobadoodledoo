@@ -4,10 +4,8 @@ output/
 test-results/
 playwright-report/
 .env
-.env.development
-.env.production
-.env.local
-.env.local-staging
+.env.*
+!.env.*.example
 node_modules/
 npm-debug.log*
 jobadoodledoo.sqlite
