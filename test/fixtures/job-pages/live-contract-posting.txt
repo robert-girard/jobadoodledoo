@@ -1,0 +1,12 @@
+Example Co Careers
+Platform Engineer
+https://example.com/careers/platform-engineer
+
+Example Co is hiring a remote platform engineer in the United States. The team
+builds internal tools that help application engineers deploy services reliably.
+The annual base salary range is $120,000 to $150,000.
+
+The role maintains CI pipelines, improves release tooling, and partners with
+application teams to troubleshoot deployments. Applicants should have experience
+with Linux, Git, and maintaining production CI pipelines. Experience building
+developer tooling in Node.js is preferred.

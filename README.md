@@ -219,7 +219,7 @@ encryption key if you want the feature to remain unavailable by default.
 ### Opt-in provider verification
 
 Normal tests never spend provider credit. To run one bounded live contract
-check with the local development key, explicitly set every variable below:
+check locally with the OpenRouter development key, set these variables:
 
 ```bash
 LLM_LIVE_TEST=1 \
@@ -228,8 +228,21 @@ LLM_TEST_JOB_URL="https://public.example.com/job" \
 npm run test:llm:live
 ```
 
-The command reports only model/request-count and aggregate token/cost metadata;
-it never prints the key or fetched page content. For release evaluation, copy
+For OpenAI, set `LLM_TEST_PROVIDER=openai` and use
+`JOBADOODLEDOO_OPENAI_DEV_KEY` for the provider key. The command reports the
+provider, model, request and source counts, and aggregate token and cost
+metadata. Keys, prompts, posting text, and model responses stay out of the output.
+
+To run on GitHub, add `JOBADOODLEDOO_OPENAI_DEV_KEY` for OpenAI and/or
+`JOBADOODLEDOO_OPENROUTER_DEV_KEY` for OpenRouter in **Settings → Secrets and
+variables → Actions**. The OpenAI secret needs an API Platform project key with
+Responses API access and API billing. A ChatGPT subscription uses separate billing.
+After the workflow lands on `main`, open **Actions → Live LLM contract check →
+Run workflow**, keep the branch on `main`, and select the provider. Each run
+sends one synthetic pasted posting with a 2,000-output-token cap and no
+job-board request. CI reports this as a provider contract check.
+
+For release evaluation, copy
 [`doc/llm-evaluation-corpus.example.json`](doc/llm-evaluation-corpus.example.json)
 to an ignored `data/` path, replace the example with approved public postings
 and expected source facts, then run:
@@ -354,6 +367,11 @@ Allowed `workMode` values are `remote`, `hybrid`, `onsite`, and `unknown`.
 Use `unknown` when a listing does not state a work arrangement; do not guess.
 
 ## Development Checks
+
+The Container workflow runs `npm run ci` and the headless Chromium suite on
+pull requests targeting `main` and on pushes to `main`. Playwright starts
+the app on the runner with a temporary SQLite database and a test password.
+Both test jobs and the Helm chart check must pass before publishing.
 
 ```bash
 npm run check

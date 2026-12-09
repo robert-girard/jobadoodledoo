@@ -3,13 +3,22 @@ const { test, expect } = require("@playwright/test");
 async function signIn(page) {
   await page.goto("/");
   await page.getByLabel("Password").fill("browser-test-password");
+  const initialSettingsRendered = page.waitForResponse("**/api/llm/costs");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
+  await initialSettingsRendered;
+}
+
+async function openLoadedSettings(page) {
+  // The app requests costs after it renders the reloaded settings.
+  const settingsRendered = page.waitForResponse("**/api/llm/costs");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settingsRendered;
 }
 
 test("Settings exposes curated models and disabled URL entry explains setup", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openLoadedSettings(page);
   await expect(page.getByRole("heading", { name: "LLM-assisted entry" })).toBeVisible();
   await expect(page.getByLabel("Model")).toContainText("Kimi K2.5");
   await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
@@ -35,7 +44,7 @@ test("credential validation errors appear beside the API key controls", async ({
     status: 422,
     json: { code: "INSUFFICIENT_PERMISSIONS", error: "OpenAI denied access. Check that the key can list models." }
   }));
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openLoadedSettings(page);
   await page.getByLabel("Active provider").selectOption("openai");
   await page.getByLabel("New or replacement key").fill("example-key");
   await page.getByRole("button", { name: "Save and validate key" }).click();
@@ -45,21 +54,23 @@ test("credential validation errors appear beside the API key controls", async ({
   await expect(card.getByRole("button", { name: "Save and validate key" })).toBeEnabled();
 });
 
-test("manual entry remains usable alongside the URL tab", async ({ page }) => {
+test("manual entry remains usable alongside the URL tab", async ({ page }, testInfo) => {
+  const caseId = `${testInfo.repeatEachIndex}-${testInfo.retry}`;
+  const role = `Platform Engineer ${caseId}`;
   await signIn(page);
   await page.getByRole("button", { name: /Quick add/ }).click();
   await page.getByLabel("Source").fill("LinkedIn");
   await page.getByLabel("Company", { exact: true }).fill("Example Co");
-  await page.getByLabel("Role").fill("Platform Engineer");
-  await page.getByLabel("Job link").fill("https://jobs.example.test/platform");
+  await page.getByLabel("Role").fill(role);
+  await page.getByLabel("Job link").fill(`https://jobs.example.test/platform-${caseId}`);
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Example Co - Platform Engineer")).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Example Co - ${role}`, exact: true })).toBeVisible();
 });
 
 test("settings and URL entry controls remain usable at a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openLoadedSettings(page);
   await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
   await page.getByRole("button", { name: "Applications" }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
@@ -82,7 +93,7 @@ test("pasted posting text submits an explicit user_pasted source mode", async ({
     }
     return route.fulfill({ json: { run: { id: "paste-run", status: "failed", errorMessage: "Test complete", cost: { amount: "0", unit: "USD" } } } });
   });
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openLoadedSettings(page);
   await page.getByRole("button", { name: "Applications" }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
   await page.getByRole("tab", { name: "Paste posting text" }).click();
@@ -102,10 +113,9 @@ test("Settings saves the per-user run cost and duration limits", async ({ page }
     saved = route.request().postDataJSON();
     return route.fulfill({ json: { ...saved, providers: [], availability: { available: false, reasons: [] } } });
   });
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openLoadedSettings(page);
   await expect(page.getByLabel("Maximum accepted run cost (USD)")).toHaveValue("0.25");
   await expect(page.getByLabel("Maximum run duration (seconds)")).toHaveValue("60");
-  await page.waitForTimeout(50);
   await page.getByLabel("Maximum accepted run cost (USD)").fill("0.17");
   await page.getByLabel("Maximum run duration (seconds)").fill("45");
   await page.getByRole("button", { name: "Save settings" }).click();
@@ -141,7 +151,7 @@ test("URL entry falls back when randomUUID is unavailable, polls once, and rende
     return route.fulfill({ json: { run: { id: "run-1", status: "succeeded", cost: { amount: "0.00905", unit: "USD", isEstimated: true, pricingVersion: "gpt-5.6-standard-2026-07-09" }, application: generated, warnings: [] } } });
   });
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openLoadedSettings(page);
   await expect(page.locator("#llmCosts")).toContainText("~0.00905 USD estimated");
   await page.getByRole("button", { name: "Applications" }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
