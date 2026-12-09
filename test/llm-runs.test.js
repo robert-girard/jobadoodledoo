@@ -12,7 +12,7 @@ const key = Buffer.alloc(32, 3);
 const env = { LLM_CREDENTIAL_ENCRYPTION_KEY: key.toString("base64") };
 const pageFetcher = async (url) => ({ url, content: "TITLE: Example job\nVISIBLE TEXT: Example engineering job description." });
 
-async function withService(fn) {
+async function withService(fn, telemetry) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jobadoodledoo-llm-runs-"));
   const db = database.openDatabase(path.join(dir, "test.sqlite"));
   const user = database.upsertUser(db, { issuer: "test", subject: "user", preferredUsername: "user" });
@@ -20,7 +20,7 @@ async function withService(fn) {
   database.saveProviderCredential(db, user.id, "openrouter", { encrypted_api_key: encryptCredential("secret", { userId: user.id, provider: "openrouter", key }), key_hint: "cret", validation_status: "valid", validated_at: new Date().toISOString() });
   const calls = [];
   const provider = { extractJob: async (input) => { calls.push(input); return successfulResult(input.jobLink); } };
-  const service = createRunService({ database: { ...database, db }, provider, pageFetcher, env, schedule: () => {} });
+  const service = createRunService({ database: { ...database, db }, provider, pageFetcher, env, schedule: () => {}, telemetry });
   try { await fn({ db, user, service, calls }); } finally { db.close(); await fs.rm(dir, { recursive: true, force: true }); }
 }
 
@@ -289,4 +289,24 @@ test("restart recovery removes pasted source from a non-retriable interrupted ru
     assert.equal(database.getLlmRun(db, user.id, run.run.id).status, "interrupted");
     assert.equal(database.getLlmRunSource(db, user.id, run.run.id), null);
   });
+});
+
+
+test("run telemetry carries safe run context, closes spans, and passes attempts to provider", async () => {
+  const spans = [];
+  const telemetry = { startSpan(name, options = {}) { const span = { name, options, attributes: { ...(options.attributes || {}) }, ended: false, setAttribute(k, v) { this.attributes[k] = v; }, setStatus(status) { this.status = status; }, end() { this.ended = true; } }; spans.push(span); return span; } };
+  await withService(async ({ service, calls, user, db }) => {
+    const queued = service.enqueue({ userId: user.id, jobLink: "https://jobs.example.test/trace", dateApplied: "2026-07-13", status: "applied", idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+    await service.processOne();
+    assert.equal(database.getLlmRun(db, user.id, queued.run.id).status, "succeeded");
+    assert.equal(calls[0].attempt, "initial");
+    assert.equal(typeof calls[0].telemetry.startSpan, "function");
+    assert.equal(calls[0].parentSpan, spans[0]);
+  }, telemetry);
+  assert.equal(spans[0].name, "llm.job_entry");
+  assert.equal(spans[0].attributes["jobadoodledoo.outcome"], "succeeded");
+  assert.match(spans[0].attributes["langfuse.trace.metadata.runId"], /^[0-9a-f-]{36}$/i);
+  assert.equal(spans[1].options.parent, spans[0]);
+  assert.equal(spans[1].attributes["langfuse.trace.metadata.runId"], spans[0].attributes["langfuse.trace.metadata.runId"]);
+  assert.equal(spans.every((span) => span.ended), true);
 });

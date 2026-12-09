@@ -58,7 +58,11 @@ Browser pasted text + URL
 ```
 
 The existing URL-fetch path remains unchanged. Each run records a safe source
-mode (`fetched` or `user_pasted`) but never returns the pasted text.
+mode (`fetched` or `user_pasted`) but never returns the pasted text. Optional
+Langfuse tracing deliberately copies the model prompt and pasted posting text
+to the configured developer observability project. Project members can inspect
+or delete those traces; this is an explicit exception to the local-only copy
+expectation.
 
 ## Data and API changes
 

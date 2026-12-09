@@ -6,6 +6,7 @@ const { systemPrompt, userPrompt } = require("../lib/llm/prompt");
 const openrouter = require("../lib/llm/providers/openrouter");
 const openai = require("../lib/llm/providers/openai");
 const { fetchPublicJobPage } = require("../lib/llm/safe-fetch");
+const { createCliTelemetry, startCliRun, finishCliRun, scopeCliTelemetry } = require("../lib/llm/cli-tracing");
 
 const liveProviders = new Map([
   ["openrouter", { extractJob: openrouter.extractJob, keyEnv: "JOBADOODLEDOO_OPENROUTER_DEV_KEY", defaultModel: OPENROUTER_MODELS[0].id }],
@@ -28,7 +29,10 @@ async function main() {
   if (!["fetched", "user_pasted"].includes(sourceMode)) return fail("LLM_TEST_SOURCE_MODE must be fetched or user_pasted.");
   if (sourceMode === "user_pasted" && !process.env.LLM_TEST_SOURCE_FILE) return fail("Set LLM_TEST_SOURCE_FILE for a pasted-source check.");
   const sourceText = sourceMode === "user_pasted" ? readFileSync(process.env.LLM_TEST_SOURCE_FILE, "utf8") : undefined;
-  const checked = await runLiveExtraction({ apiKey, jobLink, modelId: model.id, providerId, sourceMode, sourceText });
+  const telemetry = createCliTelemetry(process.env.LANGFUSE_TRACING_ENVIRONMENT || "ci-smoke");
+  let checked;
+  try { checked = await runLiveExtraction({ apiKey, jobLink, modelId: model.id, providerId, sourceMode, sourceText, telemetry }); }
+  finally { try { await telemetry?.shutdown?.(); } catch { /* trace export must not change live result */ } }
   if (!checked.validation.valid) return fail(`Live result did not satisfy the local schema/quality gate (${checked.validation.errors.length} errors).`);
   if (!(checked.result.providerRequestIds || []).length) return fail("Live result did not include a provider request ID.");
   if (!Array.isArray(checked.result.sourceUrls) || !checked.result.sourceUrls.length) return fail("Live result did not retain a source URL.");
@@ -36,9 +40,11 @@ async function main() {
   console.log(JSON.stringify({ ok: true, provider: providerId, model: model.id, requestIds: checked.result.providerRequestIds.length, sourceUrls: checked.result.sourceUrls.length, usage: { promptTokens: checked.result.usage?.promptTokens, completionTokens: checked.result.usage?.completionTokens, totalTokens: checked.result.usage?.totalTokens, cost: checked.result.usage?.cost, costIsEstimated: checked.result.usage?.costIsEstimated === true } }));
 }
 
-async function runLiveExtraction({ apiKey, jobLink, modelId, providerId = "openrouter", sourceMode = "fetched", sourceText }) {
+async function runLiveExtraction({ apiKey, jobLink, modelId, providerId = "openrouter", sourceMode = "fetched", sourceText, telemetry }) {
   const startedAt = performance.now();
   let fetchedAt = null;
+  const trace = startCliRun(telemetry, { sourceMode, provider: providerId, model: modelId, promptVersion: require("../lib/llm/prompt").PROMPT_VERSION });
+  const runTelemetry = scopeCliTelemetry(telemetry, { ...trace, sourceMode, provider: providerId, model: modelId, promptVersion: require("../lib/llm/prompt").PROMPT_VERSION });
   try {
     const provider = liveProviders.get(providerId);
     if (!provider) throw new Error("Unknown live-check provider");
@@ -47,12 +53,14 @@ async function runLiveExtraction({ apiKey, jobLink, modelId, providerId = "openr
     fetchedAt = performance.now();
     const result = await provider.extractJob({
       apiKey, modelId, prompt: { system: systemPrompt(), user: userPrompt({ jobLink }) }, schema: extractionJsonSchema(),
-      limits: { jobLink, maxCompletionTokens: 2_000, timeoutMs: 60_000 }, sourceContent: content, sourceMode
+      limits: { jobLink, maxCompletionTokens: 2_000, timeoutMs: 60_000 }, sourceContent: content, sourceMode, telemetry: runTelemetry, parentSpan: trace.root, attempt: "initial"
     });
     const finishedAt = performance.now();
     const validation = validateExtraction(result.payload, jobLink);
+    finishCliRun(trace.root, validation.valid ? "succeeded" : "failed", validation.valid ? "" : "validate");
     return { result, validation, timings: { acquisitionMs: rounded(fetchedAt - startedAt), providerMs: rounded(finishedAt - fetchedAt), totalMs: rounded(finishedAt - startedAt) } };
   } catch (error) {
+    finishCliRun(trace.root, "failed", fetchedAt === null ? "source" : "provider");
     const finishedAt = performance.now();
     error.timings = { acquisitionMs: fetchedAt === null ? null : rounded(fetchedAt - startedAt), providerMs: fetchedAt === null ? null : rounded(finishedAt - fetchedAt), totalMs: rounded(finishedAt - startedAt) };
     throw error;

@@ -4,18 +4,21 @@ const { OPENROUTER_MODELS } = require("../lib/llm/catalog");
 const { meetsReleaseThreshold, parseEvaluationCorpus, scoreExtraction } = require("../lib/llm/evaluation");
 const { PROMPT_VERSION } = require("../lib/llm/prompt");
 const { runLiveExtraction } = require("./test-llm-job-entry-live");
+const { createCliTelemetry } = require("../lib/llm/cli-tracing");
 
 async function main() {
   if (process.env.LLM_LIVE_TEST !== "1") return fail("Refusing evaluation: set LLM_LIVE_TEST=1.");
   if (!process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY) return fail("Set JOBADOODLEDOO_OPENROUTER_DEV_KEY.");
   const { corpus, releaseEvaluation } = loadCorpus();
   const results = [];
+  const telemetry = createCliTelemetry(process.env.LANGFUSE_TRACING_ENVIRONMENT || "evaluation");
+  try {
   const includeDisabled = process.env.LLM_EVALUATION_INCLUDE_DISABLED === "1";
   const models = OPENROUTER_MODELS.filter((model) => includeDisabled || model.available);
   for (const model of models) {
     for (const item of corpus.cases) {
       try {
-        const checked = await runLiveExtraction({ apiKey: process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY, jobLink: item.jobLink, modelId: model.id, sourceMode: item.sourceMode, sourceText: item.sourceText });
+        const checked = await runLiveExtraction({ apiKey: process.env.JOBADOODLEDOO_OPENROUTER_DEV_KEY, jobLink: item.jobLink, modelId: model.id, sourceMode: item.sourceMode, sourceText: item.sourceText, telemetry });
         const score = scoreExtraction(checked.result.payload, item.jobLink, item.expected);
         results.push(redactedResult(model.id, item.id, item.sourceMode, checked.result, score, checked.timings));
       } catch (error) {
@@ -30,6 +33,7 @@ async function main() {
   writeResult(report);
   console.log(JSON.stringify(report, null, 2));
   process.exitCode = contractOk ? 0 : 1;
+  } finally { try { await telemetry?.shutdown?.(); } catch { /* trace export must not change evaluation results */ } }
 }
 
 function loadCorpus() {

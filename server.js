@@ -190,7 +190,7 @@ function setDatabase(nextDb) {
 
 function getLlmRunService() {
   if (!llmRunService) {
-    llmRunService = createRunService({ database: { ...databaseRepository, db: getDb() }, runLogger: (event) => console.info(JSON.stringify(event)) });
+    llmRunService = createRunService({ database: { ...databaseRepository, db: getDb() }, telemetry: langfuseTelemetry, runLogger: (event) => console.info(JSON.stringify(event)) });
     llmRunService.recover();
   }
   return llmRunService;
@@ -348,7 +348,15 @@ async function handleApi(req, res) {
     let key;
     try { key = encryptionKeyFromEnv(); } catch { key = null; }
     if (!key) throw new LlmProviderError("CREDENTIAL_KEY_UNAVAILABLE");
-    const validation = await validator({ apiKey });
+    const credentialSpan = startCredentialValidationSpan(provider);
+    let validation;
+    try {
+      validation = await validator({ apiKey });
+      finishCredentialValidationSpan(credentialSpan, "valid");
+    } catch (error) {
+      finishCredentialValidationSpan(credentialSpan, "invalid", error);
+      throw error;
+    }
     saveProviderCredential(getDb(), context.user.id, provider, {
       encrypted_api_key: encryptCredential(apiKey, { userId: context.user.id, provider, key }),
       key_hint: keyHint(apiKey),
@@ -419,6 +427,16 @@ async function handleApi(req, res) {
   }
 
   return send(res, 404, { error: "Not found" });
+}
+
+function startCredentialValidationSpan(provider) {
+  try { return langfuseTelemetry?.startSpan?.("llm.credential_validation", { attributes: { "jobadoodledoo.provider": provider, "jobadoodledoo.operation": "settings_credential_validation" } }); } catch { return undefined; }
+}
+function finishCredentialValidationSpan(span, result, error) {
+  if (!span) return;
+  try { span.setAttribute?.("jobadoodledoo.result", result); } catch {}
+  try { span.setStatus?.(error ? { code: 2, message: "credential validation failed" } : { code: 1 }); } catch {}
+  try { span.end?.(); } catch {}
 }
 
 function getLlmSettingsResponse(userId) {
