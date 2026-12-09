@@ -68,6 +68,20 @@ spec:
                   name: {{ .Values.secrets.existingSecretName | quote }}
                   key: AGENT_TOKEN
                   optional: true
+{{- if .Values.langfuse.enabled }}
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecretName | quote }}
+                  key: {{ .Values.langfuse.publicKeySecretKey | quote }}
+                  optional: true
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecretName | quote }}
+                  key: {{ .Values.langfuse.secretKeySecretKey | quote }}
+                  optional: true
+{{- end }}
           ports:
             - name: http
               containerPort: 3000

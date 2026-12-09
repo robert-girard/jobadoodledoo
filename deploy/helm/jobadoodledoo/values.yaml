@@ -24,6 +24,13 @@ oidc:
   audience: ""
   scope: "openid profile email"
 
+langfuse:
+  enabled: false
+  baseUrl: ""
+  environment: ""
+  publicKeySecretKey: LANGFUSE_PUBLIC_KEY
+  secretKeySecretKey: LANGFUSE_SECRET_KEY
+
 secrets:
   existingSecretName: jobadoodledoo-secrets
 

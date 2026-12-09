@@ -33,6 +33,7 @@ const { publicSettings, validateSettings } = require("./lib/llm/settings-service
 const { validateCredential } = require("./lib/llm/providers/openrouter");
 const { validateCredential: validateOpenAiCredential } = require("./lib/llm/providers/openai");
 const { createRunService, nanosToDecimal } = require("./lib/llm/run-service");
+const { createLangfuseTelemetry } = require("./lib/llm/langfuse-exporter");
 const {
   findApplicationByUrls,
   normalizeApplication,
@@ -57,6 +58,7 @@ const NODE_MODULES_DIR = path.join(__dirname, "node_modules");
 const sessions = new Map();
 let db;
 let llmRunService;
+let langfuseTelemetry = createLangfuseTelemetry({ environment: process.env.LANGFUSE_TRACING_ENVIRONMENT, release: APP_BUILD || APP_VERSION });
 let openRouterCredentialValidator = validateCredential;
 let openAiCredentialValidator = validateOpenAiCredential;
 
@@ -574,6 +576,20 @@ function start() {
 
 if (require.main === module) {
   start();
+  if (langfuseTelemetry.enabled) {
+    let shuttingDown = false;
+    const shutdown = async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      const timeout = setTimeout(() => process.exit(0), 2500);
+      timeout.unref();
+      server.close();
+      try { await langfuseTelemetry.shutdown(); } catch { /* Telemetry must not prevent process shutdown. */ }
+      process.exit(0);
+    };
+    process.once("SIGTERM", shutdown);
+    process.once("SIGINT", shutdown);
+  }
 }
 
 module.exports = {
