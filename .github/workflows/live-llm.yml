@@ -1,0 +1,62 @@
+name: Live LLM contract check
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Model provider to check
+        type: choice
+        required: true
+        default: openai
+        options:
+          - openai
+          - openrouter
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-llm-contract
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Live provider contract
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      LLM_LIVE_TEST: "1"
+      LLM_TEST_SOURCE_MODE: user_pasted
+      LLM_TEST_SOURCE_FILE: test/fixtures/job-pages/live-contract-posting.txt
+      LLM_TEST_JOB_URL: https://example.com/careers/platform-engineer
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the OpenAI Responses API
+        if: inputs.provider == 'openai'
+        env:
+          LLM_TEST_PROVIDER: openai
+          LLM_TEST_MODEL: gpt-6-luna
+          JOBADOODLEDOO_OPENAI_DEV_KEY: ${{ secrets.JOBADOODLEDOO_OPENAI_DEV_KEY }}
+        run: npm run test:llm:live
+
+      - name: Check OpenRouter chat completions
+        if: inputs.provider == 'openrouter'
+        env:
+          LLM_TEST_PROVIDER: openrouter
+          LLM_TEST_MODEL: deepseek/deepseek-v4-flash
+          JOBADOODLEDOO_OPENROUTER_DEV_KEY: ${{ secrets.JOBADOODLEDOO_OPENROUTER_DEV_KEY }}
+        run: npm run test:llm:live

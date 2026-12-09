@@ -222,13 +222,16 @@ token usage and a versioned Standard pricing table. Persist and expose the
 estimate marker and pricing version; keep OpenRouter's provider-reported cost
 behavior distinct.
 
-Normal tests must not call OpenRouter. `npm run test:llm:live` is an explicit
-opt-in command requiring `LLM_LIVE_TEST=1`,
-`JOBADOODLEDOO_OPENROUTER_DEV_KEY`, and `LLM_TEST_JOB_URL`. For a release
-evaluation, `npm run evaluate:llm` requires the first two variables plus an
-ignored `LLM_EVALUATION_CORPUS` JSON file; its example schema is in
-`doc/llm-evaluation-corpus.example.json`. `LLM_TEST_JOB_URL` alone runs only a
-one-case provider contract check and must not be treated as release evidence.
+Normal tests must not call model providers. `npm run test:llm:live` is an
+explicit opt-in command requiring `LLM_LIVE_TEST=1`, `LLM_TEST_JOB_URL`, and
+`JOBADOODLEDOO_OPENROUTER_DEV_KEY` for the default OpenRouter check. For OpenAI,
+set `LLM_TEST_PROVIDER=openai` and use `JOBADOODLEDOO_OPENAI_DEV_KEY`. The manual
+GitHub Actions live check on `main` uses a checked-in synthetic posting in
+pasted-source mode. For a release evaluation, `npm run evaluate:llm` requires
+`LLM_LIVE_TEST=1`, `JOBADOODLEDOO_OPENROUTER_DEV_KEY`, and an ignored
+`LLM_EVALUATION_CORPUS` JSON file. Its example schema is in
+`doc/llm-evaluation-corpus.example.json`. `LLM_TEST_JOB_URL` alone runs one
+provider contract case. Release evidence requires the corpus evaluation.
 
 The v1 fallback fetcher is the only app-owned scraping path: keep its SSRF
 controls (scheme, DNS/private-address rejection, redirect, MIME, byte, and
