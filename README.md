@@ -159,7 +159,13 @@ Pasted text is untrusted and limited to 80,000 normalized characters. Its raw
 contents are AES-256-GCM encrypted with the existing encryption key while a
 run is queued or processing, are bound to that user and run, are never returned
 by APIs or normal logs, and are deleted when the run completes or is
-interrupted. A backup made while a run is active can therefore contain only its
+interrupted. Optional Langfuse traces retain safe run context, generation
+metadata, outcome, usage, and cost for pasted runs, but omit generation input
+and output plus reasoning, tool, and citation payloads that could repeat pasted
+content. Trace input/output contains only the source mode and other allowlisted
+run context and a safe result status. Anyone with access to the configured
+developer observability project can inspect or delete traces.
+A backup made while a run is active can therefore contain only its
 temporary encrypted payload. Created applications include safe provenance that
 the source was user-provided; verify their facts against the submitted URL.
 
