@@ -59,10 +59,11 @@ Browser pasted text + URL
 
 The existing URL-fetch path remains unchanged. Each run records a safe source
 mode (`fetched` or `user_pasted`) but never returns the pasted text. Optional
-Langfuse tracing deliberately copies the model prompt and pasted posting text
-to the configured developer observability project. Project members can inspect
-or delete those traces; this is an explicit exception to the local-only copy
-expectation.
+Langfuse traces for pasted runs retain safe run context, generation metadata,
+outcome, usage, and cost, but omit generation input/output and reasoning, tool,
+or citation payloads that could echo pasted content. Root input/output uses
+allowlisted source mode and safe result status only. Project members can
+inspect or delete traces; pasted source text is never exported.
 
 ## Data and API changes
 

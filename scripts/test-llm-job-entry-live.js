@@ -49,7 +49,19 @@ async function runLiveExtraction({ apiKey, jobLink, modelId, providerId = "openr
     const provider = liveProviders.get(providerId);
     if (!provider) throw new Error("Unknown live-check provider");
     if (!["fetched", "user_pasted"].includes(sourceMode)) throw new Error("sourceMode must be fetched or user_pasted");
-    const content = sourceMode === "user_pasted" ? normalizedPastedSource(sourceText) : (await fetchPublicJobPage(jobLink)).content;
+    let content;
+    if (sourceMode === "user_pasted") content = normalizedPastedSource(sourceText);
+    else {
+      let sourceSpan;
+      try { sourceSpan = runTelemetry?.startSpan?.("llm.source", { parent: trace.root, attributes: { "langfuse.observation.type": "retriever" } }); } catch {}
+      try {
+        content = (await fetchPublicJobPage(jobLink)).content;
+        try { sourceSpan?.setAttribute?.("jobadoodledoo.result", "ok"); sourceSpan?.setStatus?.({ code: 1 }); } catch {}
+      } catch (error) {
+        try { sourceSpan?.setAttribute?.("jobadoodledoo.result", "error"); sourceSpan?.setStatus?.({ code: 2, message: "source retrieval failed" }); } catch {}
+        throw error;
+      } finally { try { sourceSpan?.end?.(); } catch {} }
+    }
     fetchedAt = performance.now();
     const result = await provider.extractJob({
       apiKey, modelId, prompt: { system: systemPrompt(), user: userPrompt({ jobLink }) }, schema: extractionJsonSchema(),

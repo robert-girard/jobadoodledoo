@@ -93,10 +93,23 @@ test("instrumented fetched and pasted runs export correlated generations without
     const root = spans.find((span) => attribute(span, "langfuse.trace.metadata.runId") === runId && span.name === "llm.job_entry");
     const generation = generations.find((span) => span.parentSpanId === root.spanId);
     assert.ok(root); assert.ok(generation); assert.equal(attribute(root, "langfuse.observation.metadata.outcome"), "succeeded");
+    assert.equal(attribute(root, "langfuse.observation.type"), "chain");
+    assert.deepEqual(JSON.parse(attribute(root, "langfuse.observation.input")), { sourceMode: runId === fetched.run.id ? "fetched" : "user_pasted", provider: "openrouter", model: "deepseek/deepseek-v4-flash", promptVersion: "job-entry-v2" });
+    assert.deepEqual(JSON.parse(attribute(root, "langfuse.observation.output")), { status: "succeeded", result: "application_created" });
     assert.equal(attribute(generation, "langfuse.observation.metadata.cost_source"), "provider_reported");
-    assert.equal(JSON.parse(attribute(generation, "langfuse.observation.input"))[1].content.includes(runId === fetched.run.id ? "FETCHED_POSTING_SENTINEL" : "PASTED_POSTING_SENTINEL"), true);
-    assert.match(attribute(generation, "langfuse.observation.output"), /Engineer/);
+    if (runId === fetched.run.id) {
+      assert.equal(JSON.parse(attribute(generation, "langfuse.observation.input"))[1].content.includes("FETCHED_POSTING_SENTINEL"), true);
+      assert.match(attribute(generation, "langfuse.observation.output"), /Engineer/);
+    } else {
+      assert.equal(attribute(generation, "langfuse.observation.input"), undefined);
+      assert.equal(attribute(generation, "langfuse.observation.output"), undefined);
+      assert.equal(attribute(generation, "langfuse.observation.metadata.tools"), undefined);
+      assert.equal(attribute(generation, "langfuse.observation.metadata.annotations"), undefined);
+    }
   }
+  assert.equal(JSON.stringify(receiver.requests).includes("PASTED_POSTING_SENTINEL"), false);
+  const sourceSpan = spans.find((span) => span.name === "llm.source" && attribute(span, "langfuse.trace.metadata.sourceMode") === "fetched");
+  assert.equal(attribute(sourceSpan, "langfuse.observation.type"), "retriever");
   const duplicateRoot = spans.find((span) => span.name === "llm.job_entry" && attribute(span, "langfuse.observation.metadata.outcome") === "duplicate");
   assert.ok(duplicateRoot);
   assert.equal(generations.some((span) => span.parentSpanId === duplicateRoot.spanId), false);
@@ -185,7 +198,11 @@ test("both real adapters trace fetched and pasted runs with provider-specific co
     assert.ok(root); assert.ok(matching);
     assert.equal(root.attributes.some((entry) => entry.key === "langfuse.observation.cost_details"), false);
     const input = attribute(matching, "langfuse.observation.input");
-    assert.match(input, new RegExp(item.marker));
+    if (item.mode === "user_pasted") {
+      assert.equal(input, undefined);
+      assert.equal(attribute(matching, "langfuse.observation.output"), undefined);
+      assert.equal(JSON.stringify(receiver.requests).includes(item.marker), false);
+    } else assert.match(input, new RegExp(item.marker));
     assert.equal(attribute(matching, "langfuse.observation.metadata.cost_source"), item.provider === "openrouter" ? "provider_reported" : "app_estimate");
     const costs = JSON.parse(attribute(matching, "langfuse.observation.cost_details"));
     assert.equal(costs.total, item.provider === "openrouter" ? 0.000021001 : 0.000035);

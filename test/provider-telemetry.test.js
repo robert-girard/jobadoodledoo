@@ -51,7 +51,7 @@ test("OpenRouter disabled path preserves its request and emits no span", async (
   assert.deepEqual(result.payload, { role: "Engineer" });
 });
 
-test("OpenRouter generation captures normalized messages, tool and reasoning details, exclusive cache usage, and redacts credentials", async () => {
+test("OpenRouter pasted generation omits payloads and preserves safe metadata, usage, cost, and credential isolation", async () => {
   const { telemetry, spans } = recorder();
   let request;
   await assert.rejects(openrouter.extractJob({
@@ -81,14 +81,14 @@ test("OpenRouter generation captures normalized messages, tool and reasoning det
   assert.equal(span.attributes["langfuse.observation.metadata.api_type"], "chat_completions");
   assert.equal(span.attributes["gen_ai.provider.name"], "openrouter");
   assert.equal(span.ended, 1);
-  const input = decoded(span.attributes["langfuse.observation.input"]);
-  assert.match(input[1].content, /pasted source marker/);
-  const output = decoded(span.attributes["langfuse.observation.output"]);
-  assert.deepEqual(output[0].parts.map((part) => part.type), ["text", "reasoning", "tool-call", "custom"]);
-  assert.equal(output[0].parts[0].text.includes(apiKey), false);
+  assert.equal(span.attributes["langfuse.observation.input"], undefined);
+  assert.equal(span.attributes["langfuse.observation.output"], undefined);
   assert.equal(span.attributes["langfuse.observation.metadata.routed_provider"], "route-a");
-  assert.match(span.attributes["langfuse.observation.metadata.tools"], /lookup/);
-  assert.match(span.attributes["langfuse.observation.metadata.annotations"], /url_citation/);
+  assert.equal(span.attributes["langfuse.observation.metadata.tools"], undefined);
+  assert.equal(span.attributes["langfuse.observation.metadata.annotations"], undefined);
+  assert.equal(JSON.stringify(span.attributes).includes("pasted source marker"), false);
+  assert.equal(JSON.stringify(span.attributes).includes("reasoning marker"), false);
+  assert.equal(JSON.stringify(span.attributes).includes("url_citation"), false);
   assert.deepEqual(decoded(span.attributes["langfuse.observation.metadata.server_tool_use"]), { web_search_requests: 2, web_fetch_requests: 1 });
   const counts = decoded(span.attributes["langfuse.observation.usage_details"]);
   assert.deepEqual(counts, { input: 7, output: 8, total: 32, input_cached: 8, input_cache_write: 5, output_reasoning: 4 });
@@ -97,7 +97,7 @@ test("OpenRouter generation captures normalized messages, tool and reasoning det
   assert.equal(JSON.stringify(request).includes(apiKey), true); // credential is confined to the provider request.
 });
 
-test("OpenAI generation keeps Responses request semantics and records returned reasoning summaries", async () => {
+test("OpenAI pasted generation omits output payloads and preserves Responses semantics, usage, cost, and credential isolation", async () => {
   const { telemetry, spans } = recorder();
   let request;
   await assert.rejects(openai.extractJob({
@@ -127,10 +127,11 @@ test("OpenAI generation keeps Responses request semantics and records returned r
   assert.equal(span.attributes["gen_ai.provider.name"], "openai");
   assert.equal(span.attributes["gen_ai.operation.name"], "chat");
   assert.equal(span.attributes["gen_ai.response.model"], "gpt-6-luna-2026-12-03");
-  assert.equal(JSON.stringify(span.attributes["langfuse.observation.output"]).includes(apiKey), false);
-  assert.match(span.attributes["langfuse.observation.output"], /summary marker/);
-  assert.match(span.attributes["langfuse.observation.output"], /url_citation/);
-  assert.match(span.attributes["langfuse.observation.metadata.tools"], /web_search_call/);
+  assert.equal(span.attributes["langfuse.observation.output"], undefined);
+  assert.equal(span.attributes["langfuse.observation.metadata.tools"], undefined);
+  assert.equal(JSON.stringify(span.attributes).includes("pasted marker"), false);
+  assert.equal(JSON.stringify(span.attributes).includes("summary marker"), false);
+  assert.equal(JSON.stringify(span.attributes).includes("url_citation"), false);
   assert.equal(JSON.stringify(span.attributes).includes(apiKey), false);
   assert.deepEqual(decoded(span.attributes["langfuse.observation.usage_details"]), { input: 7, output: 5, total: 22, input_cached: 5, input_cache_write: 3, output_reasoning: 2 });
   assert.equal(span.attributes["langfuse.observation.metadata.cost_source"], "app_estimate");

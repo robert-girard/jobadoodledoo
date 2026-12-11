@@ -212,11 +212,11 @@ responses, and may only be submitted to the credential endpoint. URL entry
 runs persist status, source URLs, provider/model, reasoning effort, prompt version, token usage,
 elapsed duration, failure stage, safe failure description, and USD nano-unit cost. `user_pasted` runs additionally hold the raw posting
 text only in the encrypted, user/run-bound `llm_job_entry_run_sources` table
-while queued or running. When optional Langfuse tracing is enabled, the prompt
-and posting text sent to the model are deliberately copied to the configured
-developer observability project; project members may inspect or delete those
-traces. This is the explicit exception to the no-external-copy rule for pasted
-text. Delete that temporary row at every terminal outcome,
+while queued or running. Optional Langfuse traces for pasted runs retain safe
+run context, generation metadata, outcomes, usage, and costs, while omitting
+generation input/output and reasoning, tool, or citation payloads that could
+echo pasted content. Root input/output is allowlisted and contains no source
+text, URL, identity, or sensitive text. Delete that temporary row at every terminal outcome,
 including restart-interrupted runs; never return or log the raw text. Never use
 `AGENT_TOKEN` or the external agent endpoint for in-process LLM entry. The
 curated providers are OpenRouter and OpenAI; OpenAI uses the Responses API and
